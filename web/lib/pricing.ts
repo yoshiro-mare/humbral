@@ -45,7 +45,7 @@ export function split(priceUsdc: number, withReferrer: boolean) {
 export const creatorPct = (withReferrer: boolean) => 100 - PLATFORM_PCT - (withReferrer ? REFERRER_PCT : 0);
 
 /**
- * Topic pass: this week's fresh picks in one topic from every curator. It costs each included curator's own price added
+ * Topic pass: every pick in one topic from every curator. It costs each included curator's own price added
  * up (no cap), so a pass never sells anyone's picks for less than they charge on their profile.
  */
 export const passPrice = (prices: number[]) => prices.reduce((c, p) => c + Math.round(p * 100), 0) / 100;

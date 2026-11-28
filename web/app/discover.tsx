@@ -7,7 +7,7 @@ import { Arrow, Lock, Shield } from "@/components/icons";
 import { Reveal } from "@/components/reveal";
 import { NoiseFlood } from "@/components/noise-flood";
 import { ShareButton } from "@/components/share";
-import { usePaidFetch, useWallet } from "@/components/wallet";
+import { SignInToSee, usePaidFetch, useWallet } from "@/components/wallet";
 import { creatorPct, isWalletLike, REF_DAYS, REFERRER_PCT, refCookie } from "@/lib/pricing";
 
 type Row = {
@@ -18,8 +18,9 @@ type Row = {
 
 type Picked = Item & { curator: Person };
 type TopicData = {
-  topic: string; fresh: Locked[]; free: Picked[]; made: Picked[];
-  curators: (Person & { fresh: number; total: number; price_usdc: number })[];
+  /** locked: picks still locked for whoever is looking. owned: picks they already paid for (signed in). */
+  topic: string; locked: Locked[]; owned: Picked[]; made: Picked[];
+  curators: (Person & { locked: number; total: number; price_usdc: number })[];
   pass: { price_usdc: number; curators: number; picks: number };
 };
 
@@ -31,6 +32,7 @@ function PassButton({ account, topic, price, referred, onItems }: {
   account: UiWalletAccount; topic: string; price: number; referred: boolean; onItems: (i: Picked[]) => void;
 }) {
   const paidFetch = usePaidFetch(account);
+  const { refreshMe } = useWallet();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   return (
@@ -42,6 +44,7 @@ function PassButton({ account, topic, price, referred, onItems }: {
           const j = await r.json();
           if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
           onItems(j.items);
+          void refreshMe(); // paying signed this wallet in: what it bought stays open on the next visit
         } catch (e) {
           setErr(e instanceof Error ? e.message : String(e));
         } finally {
@@ -51,6 +54,7 @@ function PassButton({ account, topic, price, referred, onItems }: {
         <Lock className="h-4 w-4" /> {busy ? "Confirm in your wallet…" : `Unlock all for $${price.toFixed(2)}`}
       </button>
       <PassNote referred={referred} />
+      <SignInToSee account={account} className="text-white/85" />
       {err && <p className="rounded-full bg-white/85 px-3 py-1 text-xs text-rose">{err}</p>}
     </div>
   );
@@ -65,7 +69,7 @@ const PassNote = ({ referred }: { referred: boolean }) => (
 
 /** Discover → one topic: everyone's picks in it, not just one person's. */
 function TopicView({ topic }: { topic: string }) {
-  const { account } = useWallet();
+  const { account, me } = useWallet();
   const [data, setData] = useState<TopicData | null>(null);
   const [unlocked, setUnlocked] = useState<Picked[] | null>(null);
   const referred = hasCookie(topicRefKey(topic));
@@ -74,13 +78,14 @@ function TopicView({ topic }: { topic: string }) {
     let live = true;
     fetch(`/api/topics/${topic}`).then((r) => r.json()).then((j) => live && !j.error && setData(j));
     return () => { live = false; };
-  }, [topic]);
+    // Signing in (or paying, which signs you in) changes which picks are yours.
+  }, [topic, me?.wallet]);
 
   if (!data) return <div className="h-72 animate-pulse rounded-[2.25rem] bg-white/40" />;
   const { pass } = data;
-  const people = data.curators.filter((c) => c.fresh > 0);
+  const people = data.curators.filter((c) => c.locked > 0);
   const label = TOPIC_LABEL[topic].toLowerCase();
-  const picks = data.fresh.length + data.free.length;
+  const picks = data.locked.length + data.owned.length;
   if (!picks && !data.made.length) {
     return <Empty title={`Nothing in ${TOPIC_LABEL[topic]} yet`} body="Be the first verified human to share what's worth watching here."
       action={<Link href="/me" className="btn">Share your slice</Link>} />;
@@ -93,15 +98,15 @@ function TopicView({ topic }: { topic: string }) {
       </nav>
 
       <SectionHead id="picks" kind="unlock" title="Their slice of the internet"
-        body={`What verified humans found in ${label}, made by other people. This week's picks are locked; after a week they're free.`} />
+        body={`What verified humans found in ${label}, made by other people. Locked until you unlock them; once you do, they stay yours.`} />
       {!unlocked && pass.picks > 0 && (
         <div className="rise relative overflow-hidden rounded-[2.25rem] shadow-[0_24px_60px_rgba(40,55,50,0.15)]">
-          <div className="drift absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${Math.min(data.fresh.length, 6)}, 1fr)` }}>
-            {data.fresh.slice(0, 6).map((l) => <div key={l.id} className="h-full overflow-hidden"><Img src={l.blur} className="h-full w-full object-cover" /></div>)}
+          <div className="drift absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${Math.min(data.locked.length, 6)}, 1fr)` }}>
+            {data.locked.slice(0, 6).map((l) => <div key={l.id} className="h-full overflow-hidden"><Img src={l.blur} className="h-full w-full object-cover" /></div>)}
           </div>
           <div className="absolute inset-0 bg-[#5f736e]/55 backdrop-blur-md" />
           <div className="relative flex flex-col items-center gap-4 px-6 py-12 text-center text-white">
-            <p className="eyebrow text-white/80">{TOPIC_LABEL[topic]} pass · fresh this week</p>
+            <p className="eyebrow text-white/80">{TOPIC_LABEL[topic]} pass{data.owned.length ? " · what's new for you" : ""}</p>
             <p className="display text-3xl sm:text-4xl">
               {pass.picks} pick{pass.picks === 1 ? "" : "s"} from {pass.curators} verified human{pass.curators === 1 ? "" : "s"}
             </p>
@@ -109,8 +114,8 @@ function TopicView({ topic }: { topic: string }) {
               {people.slice(0, 8).map((p) => <Avatar key={p.wallet} person={p} className="h-9 w-9 border-2 border-white/70 text-sm" />)}
             </div>
             <p className="max-w-md text-sm text-white/80">
-              Everything people you can trust found in {TOPIC_LABEL[topic].toLowerCase()} this week, in one unlock.
-              Each person&apos;s own price, added up.
+              Everything people you can trust found in {TOPIC_LABEL[topic].toLowerCase()}, in one unlock, and it stays yours.
+              Each person&apos;s own price, added up{data.owned.length ? "; people you already unlocked aren't charged again" : ""}.
             </p>
             <p className="text-xs text-white/75">
               {people.slice(0, 6).map((p) => `${p.name} $${p.price_usdc.toFixed(2)}`).join(" + ")}{people.length > 6 ? ` + ${people.length - 6} more` : ""}
@@ -125,18 +130,18 @@ function TopicView({ topic }: { topic: string }) {
         </div>
       )}
 
-      {(unlocked?.length || data.fresh.length) ? (
+      {(unlocked?.length || data.locked.length) ? (
         <div className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
           {unlocked
             ? unlocked.map((i, n) => <Tile key={i.id} item={i} index={n} action={<PickedBy person={i.curator} />} />)
-            : data.fresh.map((l, n) => <MysteryTile key={l.id} item={l} index={n} />)}
+            : data.locked.map((l, n) => <MysteryTile key={l.id} item={l} index={n} />)}
         </div>
-      ) : <p className="text-sm text-muted">No fresh picks in {label} this week.</p>}
-      {data.free.length > 0 && (
+      ) : !data.owned.length && <p className="text-sm text-muted">No picks in {label} yet.</p>}
+      {!unlocked && data.owned.length > 0 && (
         <>
-          <p className="eyebrow pt-2">picked over a week ago · free now</p>
+          <p className="eyebrow pt-2">{data.locked.length ? "already yours" : "all yours · unlocked"}</p>
           <div className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
-            {data.free.map((i, n) => <Tile key={i.id} item={i} index={n} action={<PickedBy person={i.curator} />} />)}
+            {data.owned.map((i, n) => <Tile key={i.id} item={i} index={n} action={<PickedBy person={i.curator} />} />)}
           </div>
         </>
       )}
@@ -173,7 +178,7 @@ function Hero({ images }: { images: string[] }) {
         </h1>
         <p className="max-w-xl text-[15px] leading-relaxed text-white/85 sm:text-base">
           Everyone&apos;s feed is different. Step into the slice of real people: what they watch, save and make, sorted
-          into calm topic channels. Older picks are free. Fresh ones cost a few cents, and the money goes to the person.
+          into calm topic channels. Their picks cost a few cents, the money goes to the person, and what you unlock stays yours.
         </p>
         <div className="flex flex-wrap gap-3">
           <a href="#people" className="btn-light">Explore people <Arrow className="h-4 w-4" /></a>
@@ -316,7 +321,7 @@ export function Discover() {
             <h2 className="display mt-2 text-3xl sm:text-4xl">{topic ? `${TOPIC_LABEL[topic]}, as people see it` : "Whose internet today?"}</h2>
             <p className="mt-2 max-w-xl text-sm text-muted">
               {topic
-                ? `This week's picks from every verified human in ${TOPIC_LABEL[topic].toLowerCase()}, then the people behind them.`
+                ? `Picks from every verified human in ${TOPIC_LABEL[topic].toLowerCase()}, then the people behind them.`
                 : "Follow one person across everything they pick, or choose a topic to see what everyone found in it."}
             </p>
           </div>

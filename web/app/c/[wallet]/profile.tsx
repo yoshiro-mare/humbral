@@ -5,7 +5,7 @@ import { Avatar, ChannelCard, Cover, Empty, Img, MysteryTile, PLATFORM_LABEL, TO
 import { Lock, Seal, Shield } from "@/components/icons";
 import { Reveal } from "@/components/reveal";
 import { ShareButton } from "@/components/share";
-import { usePaidFetch, useWallet } from "@/components/wallet";
+import { SignInToSee, usePaidFetch, useWallet } from "@/components/wallet";
 import { creatorPct, isWalletLike, REF_DAYS, REFERRER_PCT, refCookie } from "@/lib/pricing";
 
 /** The share-link wallet saved for this curator (7-day cookie), if any. The unlock request carries it automatically. */
@@ -13,7 +13,8 @@ const savedRef = (curator: string) =>
   typeof document === "undefined" ? null : document.cookie.match(new RegExp(`(?:^|; )${refCookie(curator)}=([^;]+)`))?.[1] ?? null;
 
 type Channel = {
-  topic: string; total: number; fresh_count: number; slice_count: number; creation_count: number;
+  /** locked_count: picks still locked for whoever is looking. owned_count: picks they already paid for. */
+  topic: string; total: number; locked_count: number; owned_count: number; slice_count: number; creation_count: number;
   locked: Locked[]; free: Item[];
 };
 type Data = {
@@ -34,6 +35,7 @@ function UnlockButton({ account, wallet, topic, price, referred, onItems }: {
   account: UiWalletAccount; wallet: string; topic: string; price: number; referred: boolean; onItems: (i: Item[]) => void;
 }) {
   const paidFetch = usePaidFetch(account);
+  const { refreshMe } = useWallet();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   return (
@@ -45,6 +47,7 @@ function UnlockButton({ account, wallet, topic, price, referred, onItems }: {
           const j = await r.json();
           if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
           onItems(j.items);
+          void refreshMe(); // paying signed this wallet in: what it bought stays open on the next visit
         } catch (e) {
           setErr(e instanceof Error ? e.message : String(e));
         } finally {
@@ -54,6 +57,7 @@ function UnlockButton({ account, wallet, topic, price, referred, onItems }: {
         <Lock className="h-4 w-4" /> {busy ? "Confirm in your wallet…" : `Unlock for $${price.toFixed(2)}`}
       </button>
       <PaidNote referred={referred} />
+      <SignInToSee account={account} className="text-white/85" />
       {err && <p className="rounded-full bg-white/85 px-3 py-1 text-xs text-rose">{err}</p>}
     </div>
   );
@@ -83,7 +87,7 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
   const [topic, setTopic] = useState<string | null>(null);
   const [unlocked, setUnlocked] = useState<Record<string, Item[]>>({});
   const [ref, setRef] = useState<string | null>(null);
-  // The owner sees their page as visitors do (fresh picks locked) until they choose to reveal their own picks.
+  // The owner sees their page as visitors do (picks locked) until they choose to reveal their own picks.
   const [reveal, setReveal] = useState(false);
 
   // A share link (?ref=wallet) attributes this curator's unlocks to the sharer for 7 days (a cookie the unlock request
@@ -111,14 +115,15 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
   if (!data) return <div className="h-[480px] animate-pulse rounded-[2.5rem] bg-white/40" />;
 
   // Each tab only ever shows its own pictures: picks on "their slice", their posts on "their content". Locked picks only
-  // ever appear as their blur, so a topic card can't give a fresh pick away.
+  // ever appear as their blur, so a topic card can't give a locked pick away.
   const imagesOf = (c: Channel, s: "slice" | "creation" = section) =>
     [...c.free.filter((i) => i.section === s).map((i) => i.thumbnail), ...c.locked.filter((l) => l.section === s).map((l) => l.blur)].filter(Boolean) as string[];
   const clearImages = (c: Channel) => c.free.map((i) => i.thumbnail).filter(Boolean) as string[];
   const allImages = [...data.channels.flatMap(clearImages)];
   const channels = data.channels.filter((c) => (section === "slice" ? c.slice_count : c.creation_count) > 0);
   const ch = channels.find((c) => c.topic === topic) ?? channels[0];
-  // Only the slice is ever locked (fresh picks); an unlock returns the whole slice for that topic.
+  // Only the slice is ever locked; an unlock returns the whole slice for that topic. `free` holds the picks this viewer
+  // already owns, then their own posts.
   const items = section === "slice" && ch && unlocked[ch.topic] ? unlocked[ch.topic] : (ch?.free ?? []).filter((i) => i.section === section);
   const lockedHere = ch && section === "slice" ? ch.locked : [];
 
@@ -171,14 +176,14 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
         <Reveal className="card flex flex-col items-center gap-3 text-center text-sm text-muted sm:flex-row sm:justify-between sm:text-left">
           <p>
             {data.owner
-              ? "Only you can see this: your fresh picks are revealed. Visitors still see them locked."
-              : "This is your page exactly as visitors see it: picks from the last 7 days are locked, your own posts are free."}
+              ? "Only you can see this: your picks are revealed. Visitors still see them locked."
+              : "This is your page exactly as visitors see it: your picks are locked until someone unlocks them, your own posts are free."}
           </p>
           <button className="btn-ghost shrink-0" onClick={() => setReveal((v) => !v)}>{reveal ? "Back to visitor view" : "Reveal my picks"}</button>
         </Reveal>
       ) : account?.address === wallet ? (
         <Reveal className="card text-center text-sm text-muted">
-          This is your page. <a className="text-sand underline-offset-4 hover:underline" href="/me">Sign in on Curate</a> to see your fresh picks here.
+          This is your page. <a className="text-sand underline-offset-4 hover:underline" href="/me">Sign in on Curate</a> to see your picks here.
         </Reveal>
       ) : null}
 
@@ -201,7 +206,7 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
           <Reveal delay={60} className="no-scrollbar -mx-4 -mb-6 flex gap-4 overflow-x-auto px-4 pb-10 pt-1">
             {channels.map((c) => (
               <ChannelCard key={c.topic} topic={c.topic} images={imagesOf(c)} selected={ch?.topic === c.topic}
-                count={section === "slice" ? c.slice_count : c.creation_count} fresh={section === "slice" && !unlocked[c.topic] ? c.fresh_count : 0}
+                count={section === "slice" ? c.slice_count : c.creation_count} fresh={section === "slice" && !unlocked[c.topic] ? c.locked_count : 0}
                 onClick={() => setTopic(c.topic)} />
             ))}
           </Reveal>
@@ -227,11 +232,13 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
                   </div>
                   <div className="absolute inset-0 bg-[#5f736e]/55 backdrop-blur-md" />
                   <div className="relative flex flex-col items-center gap-4 px-6 py-14 text-center text-white">
-                    <p className="eyebrow text-white/80">fresh this week</p>
+                    <p className="eyebrow text-white/80">{ch.owned_count ? "new since you unlocked" : "their picks"}</p>
                     <p className="display text-3xl sm:text-4xl">
-                      {ch.fresh_count} new pick{ch.fresh_count === 1 ? "" : "s"} in {TOPIC_LABEL[ch.topic]}
+                      {ch.locked_count} {ch.owned_count ? "new " : ""}pick{ch.locked_count === 1 ? "" : "s"} in {TOPIC_LABEL[ch.topic]}
                     </p>
-                    <p className="max-w-sm text-sm text-white/80">See the exact slice this person is watching right now.</p>
+                    <p className="max-w-sm text-sm text-white/80">
+                      See the exact slice this person is watching. Unlock once and these stay yours; picks they add later are a new unlock.
+                    </p>
                     {data.is_owner
                       ? <button className="btn-light px-7 py-3 text-[15px]" onClick={() => setReveal(true)}>These are yours · Reveal my picks</button>
                       : account

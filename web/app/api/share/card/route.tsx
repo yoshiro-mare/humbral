@@ -17,17 +17,16 @@ export async function GET(req: NextRequest) {
   // Two kinds of card: a curator (optionally one of their topics), or a whole topic across every curator (?topic= only).
   let name: string, eyebrow: string, line: string, chip: string | null = null, freshLine: string | null = null;
   if (wallet) {
-    const { data: c } = await db.from("curators").select("name,proof_kind,free_after_days").eq("wallet", wallet).maybeSingle();
+    const { data: c } = await db.from("curators").select("name,proof_kind").eq("wallet", wallet).maybeSingle();
     if (!c) return new Response("not found", { status: 404 });
     name = String(c.name).slice(0, 40);
     eyebrow = "A verified human's portion of the internet";
     line = "See the exact slice of the internet they're watching right now.";
     if (topic) {
       chip = TOPIC_LABEL[topic];
-      const since = new Date(Date.now() - (c.free_after_days ?? 7) * 86_400_000).toISOString();
       const { count } = await db.from("items").select("id", { count: "exact", head: true })
-        .eq("curator_wallet", wallet).eq("topic", topic).eq("section", "slice").gte("imported_at", since);
-      if (count) freshLine = `${count} fresh pick${count === 1 ? "" : "s"} this week`;
+        .eq("curator_wallet", wallet).eq("topic", topic).eq("section", "slice");
+      if (count) freshLine = `${count} pick${count === 1 ? "" : "s"} in their slice`;
     }
   } else if (topic) {
     const { pass } = await topicOverview(topic);
@@ -35,7 +34,7 @@ export async function GET(req: NextRequest) {
     eyebrow = "Verified humans' portion of the internet";
     line = `See what verified humans in ${TOPIC_LABEL[topic].toLowerCase()} are watching right now.`;
     chip = "Topic pass";
-    if (pass.picks) freshLine = `${pass.picks} fresh pick${pass.picks === 1 ? "" : "s"} from ${pass.curators} verified human${pass.curators === 1 ? "" : "s"} this week`;
+    if (pass.picks) freshLine = `${pass.picks} pick${pass.picks === 1 ? "" : "s"} from ${pass.curators} verified human${pass.curators === 1 ? "" : "s"}`;
   } else {
     return new Response("not found", { status: 404 });
   }

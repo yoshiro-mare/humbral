@@ -61,7 +61,7 @@ export function Avatar({ person, className = "h-7 w-7" }: { person: Pick<Person,
 export type Locked = { id: string; platform: string; section: string; topic: string; picked_at: string; deep_cut: boolean; blur: string; curator?: Person };
 
 /**
- * A fresh pick before it's paid for: mood, not content. Its colors (from a 24px blur), where it lives and when it was
+ * A pick before it's paid for: mood, not content. Its colors (from a 24px blur), where it lives and when it was
  * picked, and by whom. No title, author or image that could be searched for.
  */
 export function MysteryTile({ item, index = 0 }: { item: Locked; index?: number }) {
@@ -175,7 +175,7 @@ export function ChannelCard({ topic, count, fresh, images, selected, onClick }: 
   );
 }
 
-/** Heads the two kinds of content everywhere: picks (paid while fresh) and what curators made themselves (always free). */
+/** Heads the two kinds of content everywhere: picks (paid) and what curators made themselves (always free). */
 export function SectionHead({ id, kind, title, body }: { id?: string; kind: "unlock" | "free"; title: string; body: string }) {
   return (
     <div id={id} className="scroll-mt-28 space-y-2 border-t border-line pt-8">

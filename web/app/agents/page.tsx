@@ -13,7 +13,7 @@ const signer = await createKeyPairSignerFromBytes(agentSecretKey); // devnet wal
 const pay = wrapFetchWithPayment(fetch, new x402Client().register("solana:*", new ExactSvmScheme(signer)));
 
 const res = await pay("${origin}/api/channel/<curator-wallet>/ai");
-console.log((await res.json()).items); // fresh, human-curated AI picks`;
+console.log((await res.json()).items); // human-curated AI picks`;
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <h1 className="text-3xl font-bold">Humbral for AI agents</h1>
@@ -28,7 +28,7 @@ console.log((await res.json()).items); // fresh, human-curated AI picks`;
         <p className="text-sm text-muted">Tools: <code>list_curators(topic?)</code>, <code>preview_channels(wallet)</code>, <code>search_picks(query, topic?)</code>.</p>
       </section>
       <section className="card space-y-2">
-        <h2 className="font-semibold">2 · Pay for a fresh channel with x402</h2>
+        <h2 className="font-semibold">2 · Pay for a channel with x402</h2>
         <p className="text-sm text-muted"><code>GET /api/channel/&lt;wallet&gt;/&lt;topic&gt;</code> answers <b>402 Payment Required</b> with a USDC price paid to the curator. Any x402 client can pay it:</p>
         <pre className="overflow-x-auto rounded-lg bg-panel2 p-3 text-xs">{code}</pre>
       </section>

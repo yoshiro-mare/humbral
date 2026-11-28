@@ -377,7 +377,7 @@ function Pricing() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="eyebrow">{spaced("your price")}</p>
-          <p className="display mt-2 text-3xl">${p.price.toFixed(2)} <span className="text-sm text-muted">per fresh unlock</span></p>
+          <p className="display mt-2 text-3xl">${p.price.toFixed(2)} <span className="text-sm text-muted">per unlock</span></p>
         </div>
         <p className="text-sm text-muted">{p.unlocks} unlock{p.unlocks === 1 ? "" : "s"} so far</p>
       </div>

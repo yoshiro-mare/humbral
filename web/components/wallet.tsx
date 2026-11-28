@@ -153,6 +153,23 @@ export function useSignIn(account: UiWalletAccount) {
   }, [account, signMessage, refreshMe]);
 }
 
+/**
+ * For a connected wallet that isn't signed in: what it unlocked before stays hidden until it proves it's theirs.
+ * (Paying signs you in on its own; this is for coming back later or on another browser.)
+ */
+export function SignInToSee({ account, className = "" }: { account: UiWalletAccount; className?: string }) {
+  const { me } = useWallet();
+  const signIn = useSignIn(account);
+  const [busy, setBusy] = useState(false);
+  if (me?.wallet === account.address) return null;
+  return (
+    <button className={`text-xs underline-offset-4 hover:underline ${className}`} disabled={busy}
+      onClick={async () => { setBusy(true); try { await signIn(); } catch {} finally { setBusy(false); } }}>
+      {busy ? "Confirm in your wallet…" : "Unlocked these before? Sign in to see them"}
+    </button>
+  );
+}
+
 /** Sign + send a base64 transaction that the server pre-built (and pre-signed as attestor). Returns the signature. */
 export function useSendServerTx(account: UiWalletAccount) {
   const send = useSignAndSendTransaction(account, CHAIN);

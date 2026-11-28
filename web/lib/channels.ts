@@ -27,63 +27,91 @@ export const lockedItem = (i: ItemRow) => ({
 });
 
 /**
- * What's paid is the curator's judgment, not public content. So only the slice (their picks) is ever locked, and only
- * while fresh: picks older than free_after_days are free. Their own posts ("Their content") are public on their
- * platforms already, so they're always free.
+ * What's paid is the curator's judgment, not public content. So their picks (the slice) are always locked, however old,
+ * until someone pays. Their own posts ("Their content") are public on their platforms already, so they're always free.
  */
-export const isLocked = (i: Pick<ItemRow, "section" | "imported_at">, freeAfterDays: number) =>
-  i.section === "slice" && new Date(i.imported_at).getTime() >= Date.now() - freeAfterDays * 86_400_000;
+export const isLocked = (i: Pick<ItemRow, "section">) => i.section === "slice";
 
-export async function channelOverview(c: Curator, { owner = false }: { owner?: boolean } = {}) {
-  const { data } = await db.from("items").select("*").eq("curator_wallet", c.wallet).order("imported_at", { ascending: false }).limit(500);
+/** What a buyer has paid for: per curator + topic, the moment of their latest unlock (profile unlock or topic pass). */
+export type Owned = Map<string, number>;
+const ownKey = (curator: string, topic: string) => `${curator}|${topic}`;
+
+export async function ownedBy(buyer: string | null | undefined): Promise<Owned> {
+  const owned: Owned = new Map();
+  if (!buyer) return owned;
+  const { data } = await db.from("unlocks").select("curator_wallet,topic,created_at").eq("buyer", buyer).limit(2000);
+  for (const r of data ?? []) {
+    const k = ownKey(r.curator_wallet, r.topic), t = new Date(r.created_at).getTime();
+    if (t > (owned.get(k) ?? 0)) owned.set(k, t);
+  }
+  return owned;
+}
+
+/**
+ * An unlock opens everything the curator had picked in that topic when it was paid for, and it stays open. Picks they
+ * add afterwards are locked again until the next unlock.
+ */
+export const owns = (owned: Owned, i: Pick<ItemRow, "curator_wallet" | "topic" | "imported_at">) =>
+  new Date(i.imported_at).getTime() <= (owned.get(ownKey(i.curator_wallet, i.topic)) ?? 0);
+
+/** Who's looking: the curator revealing their own page sees everything; a signed-in buyer sees what they paid for. */
+export async function channelOverview(c: Curator, { owner = false, buyer = null }: { owner?: boolean; buyer?: string | null } = {}) {
+  const [{ data }, owned] = await Promise.all([
+    db.from("items").select("*").eq("curator_wallet", c.wallet).order("imported_at", { ascending: false }).limit(500),
+    owner ? Promise.resolve<Owned>(new Map()) : ownedBy(buyer),
+  ]);
   const items = (data ?? []) as ItemRow[];
-  // The owner never pays for their own page: nothing is locked for them.
-  const locked = (i: ItemRow) => !owner && isLocked(i, c.free_after_days);
+  const locked = (i: ItemRow) => !owner && isLocked(i) && !owns(owned, i);
   const channels = TOPICS.map((topic) => {
     const t = items.filter((i) => i.topic === topic);
-    const fresh = t.filter(locked);
-    const freeSlice = t.filter((i) => i.section === "slice" && !locked(i));
+    const closed = t.filter(locked);
+    const open = t.filter((i) => i.section === "slice" && !locked(i));
     const creations = t.filter((i) => i.section === "creation");
     return {
       topic,
       total: t.length,
-      /** Fresh picks in the slice: exactly what an unlock opens. */
-      fresh_count: fresh.length,
+      /** Picks still locked for this viewer: exactly what an unlock opens. */
+      locked_count: closed.length,
+      /** Picks this viewer already paid for (or all of them, for the owner revealing their page). */
+      owned_count: open.length,
       slice_count: t.length - creations.length,
       creation_count: creations.length,
-      locked: fresh.slice(0, 12).map(lockedItem),
-      free: [...freeSlice.slice(0, 30), ...creations.slice(0, 30)].map(publicItem),
+      locked: closed.slice(0, 12).map(lockedItem),
+      free: [...open.slice(0, 60), ...creations.slice(0, 30)].map(publicItem),
     };
   }).filter((ch) => ch.total > 0);
   return { curator: c, channels, price_usdc: Number(c.price_usdc) };
 }
 
-/** What an unlock returns: the curator's whole slice in this topic, in their order (fresh first). */
+/** What an unlock returns: the curator's whole slice in this topic, in their order (newest first). */
 export async function channelItems(wallet: string, topic: string) {
   const { data } = await db.from("items").select("*").eq("curator_wallet", wallet).eq("topic", topic).eq("section", "slice")
     .order("imported_at", { ascending: false }).limit(100);
   return ((data ?? []) as ItemRow[]).map(publicItem);
 }
 
-type Person = { wallet: string; name: string; avatar: string | null; price_usdc: number; free_after_days: number };
+type Person = { wallet: string; name: string; avatar: string | null; price_usdc: number };
 
-/** Everyone's slice picks in one topic (newest first), with who picked each. Shared by the free view and the paid pass. */
-async function topicSlice(topic: Topic) {
-  const { data } = await db.from("items").select("*").eq("topic", topic).eq("section", "slice")
-    .order("imported_at", { ascending: false }).limit(400);
+/** Everyone's slice picks in one topic (newest first), with who picked each, split by what this buyer already owns. */
+async function topicSlice(topic: Topic, buyer: string | null) {
+  const [{ data }, owned] = await Promise.all([
+    db.from("items").select("*").eq("topic", topic).eq("section", "slice").order("imported_at", { ascending: false }).limit(400),
+    ownedBy(buyer),
+  ]);
   const items = (data ?? []) as ItemRow[];
   const wallets = [...new Set(items.map((i) => i.curator_wallet))];
   const [{ data: cs }, avatars] = await Promise.all([
-    wallets.length ? db.from("curators").select("wallet,name,price_usdc,free_after_days").in("wallet", wallets) : Promise.resolve({ data: [] }),
+    wallets.length ? db.from("curators").select("wallet,name,price_usdc").in("wallet", wallets) : Promise.resolve({ data: [] }),
     avatarsFor(wallets),
   ]);
   const people = new Map<string, Person>(
     ((cs ?? []) as Omit<Person, "avatar">[]).map((c) => [c.wallet, { ...c, avatar: avatars.get(c.wallet) ?? null }]),
   );
+  // A curator's own picks are never sold back to them.
   const known = items.filter((i) => people.has(i.curator_wallet));
-  const fresh = known.filter((i) => isLocked(i, people.get(i.curator_wallet)!.free_after_days));
-  const older = known.filter((i) => !fresh.includes(i));
-  return { people, fresh, older };
+  const open = known.filter((i) => i.curator_wallet === buyer || owns(owned, i));
+  const locked = known.filter((i) => !open.includes(i));
+  return { people, locked, open };
 }
 
 const who = (p: Person) => ({ wallet: p.wallet, name: p.name, avatar: p.avatar });
@@ -103,37 +131,40 @@ async function topicCreations(topic: Topic) {
   return out.map((i) => ({ ...publicItem(i), curator: { wallet: i.curator_wallet, name: names.get(i.curator_wallet)!, avatar: avatars.get(i.curator_wallet) ?? null } }));
 }
 
+/** Each curator with picks this buyer doesn't own yet, at their own price: who a pass pays, and what it costs. */
+function passOf(people: Map<string, Person>, locked: ItemRow[]) {
+  const prices = new Map<string, number>();
+  for (const i of locked) prices.set(i.curator_wallet, Number(people.get(i.curator_wallet)!.price_usdc));
+  return { prices, price: passPrice([...prices.values()]) };
+}
+
 /**
- * Discover → a topic: this week's picks from every curator (as mystery cards), older picks free, the people behind
- * them, and the topic pass that unlocks all the fresh ones at once.
+ * Discover → a topic: every curator's picks in it, as mystery cards (or open, for what this buyer already paid for),
+ * the people behind them, and the topic pass that unlocks the rest at once.
  */
-export async function topicOverview(topic: Topic) {
-  const [{ people, fresh, older }, made] = await Promise.all([topicSlice(topic), topicCreations(topic)]);
-  const byCurator = new Map<string, number>();
-  for (const i of fresh) byCurator.set(i.curator_wallet, (byCurator.get(i.curator_wallet) ?? 0) + 1);
+export async function topicOverview(topic: Topic, buyer: string | null = null) {
+  const [{ people, locked, open }, made] = await Promise.all([topicSlice(topic, buyer), topicCreations(topic)]);
+  const count = (list: ItemRow[], w: string) => list.filter((i) => i.curator_wallet === w).length;
   const curators = [...people.values()].map((p) => ({
-    ...who(p), price_usdc: Number(p.price_usdc),
-    fresh: byCurator.get(p.wallet) ?? 0,
-    total: fresh.filter((i) => i.curator_wallet === p.wallet).length + older.filter((i) => i.curator_wallet === p.wallet).length,
-  })).sort((a, b) => b.fresh - a.fresh || b.total - a.total);
+    ...who(p), price_usdc: Number(p.price_usdc), locked: count(locked, p.wallet), total: count(locked, p.wallet) + count(open, p.wallet),
+  })).sort((a, b) => b.locked - a.locked || b.total - a.total);
+  const { prices, price } = passOf(people, locked);
   return {
     topic,
-    fresh: fresh.slice(0, 48).map((i) => ({ ...lockedItem(i), curator: who(people.get(i.curator_wallet)!) })),
-    free: older.slice(0, 48).map((i) => ({ ...publicItem(i), curator: who(people.get(i.curator_wallet)!) })),
+    locked: locked.slice(0, 48).map((i) => ({ ...lockedItem(i), curator: who(people.get(i.curator_wallet)!) })),
+    owned: open.slice(0, 96).map((i) => ({ ...publicItem(i), curator: who(people.get(i.curator_wallet)!) })),
     made,
     curators,
-    pass: { price_usdc: passPrice([...byCurator.keys()].map((w) => Number(people.get(w)!.price_usdc))), curators: byCurator.size, picks: fresh.length },
+    pass: { price_usdc: price, curators: prices.size, picks: locked.length },
   };
 }
 
-/** What a topic pass returns and who gets paid: every fresh pick in the topic, and each included curator's own price. */
-export async function topicPassItems(topic: Topic) {
-  const { people, fresh } = await topicSlice(topic);
-  const prices = new Map<string, number>();
-  for (const i of fresh) prices.set(i.curator_wallet, Number(people.get(i.curator_wallet)!.price_usdc));
-  return {
-    items: fresh.map((i) => ({ ...publicItem(i), curator: who(people.get(i.curator_wallet)!) })),
-    prices,
-    price: passPrice([...prices.values()]),
-  };
+/**
+ * What a topic pass delivers and who gets paid: every pick in the topic (the ones this buyer already owns too), paid
+ * to each curator whose picks it opens, at their own price.
+ */
+export async function topicPassItems(topic: Topic, buyer: string | null = null) {
+  const { people, locked, open } = await topicSlice(topic, buyer);
+  const all = [...locked, ...open].sort((a, b) => +new Date(b.imported_at) - +new Date(a.imported_at));
+  return { items: all.map((i) => ({ ...publicItem(i), curator: who(people.get(i.curator_wallet)!) })), ...passOf(people, locked) };
 }

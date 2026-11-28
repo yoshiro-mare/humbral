@@ -38,7 +38,7 @@ const handler = createMcpHandler((server) => {
     "preview_channels",
     {
       title: "Preview a curator's channels",
-      description: "Free: topic channels for one curator, older (free) picks, counts of fresh locked picks, and the x402 URL + price to unlock each.",
+      description: "Free: topic channels for one curator, their own posts (free), counts of locked picks, and the x402 URL + price to unlock each.",
       inputSchema: z.object({ wallet: z.string() }),
     },
     async ({ wallet }) => {
@@ -48,7 +48,7 @@ const handler = createMcpHandler((server) => {
       return text({
         curator: { wallet: c.wallet, name: c.name, bio: c.bio },
         channels: o.channels.map((ch) => ({
-          topic: ch.topic, total: ch.total, fresh_locked: ch.fresh_count, free_items: ch.free,
+          topic: ch.topic, total: ch.total, locked_picks: ch.locked_count, free_items: ch.free,
           unlock: { method: "GET", url: `${base()}/api/channel/${wallet}/${ch.topic}`, price_usdc: o.price_usdc, protocol: "x402", network: "solana-devnet" },
         })),
       });
@@ -59,13 +59,13 @@ const handler = createMcpHandler((server) => {
     "search_picks",
     {
       title: "Search curated picks",
-      description: "Free: search titles/summaries across all curators' free (older) picks. Returns item + curator; fresh picks are behind each channel's x402 URL.",
+      description: "Free: search titles/summaries across curators' own posts (always free). Returns item + curator; their picks are behind each channel's x402 URL.",
       inputSchema: z.object({ query: z.string().min(2), topic: z.enum(TOPICS).optional() }),
     },
     async ({ query, topic }) => {
-      const cutoff = new Date(Date.now() - 7 * 86_400_000).toISOString();
+      // Picks are always paid, so search only ever reads curators' own public posts.
       let q = db.from("items").select("url,title,summary,topic,platform,curator_wallet,imported_at")
-        .lt("imported_at", cutoff).or(`title.ilike.%${query.replace(/[%,()]/g, "")}%,summary.ilike.%${query.replace(/[%,()]/g, "")}%`).limit(25);
+        .eq("section", "creation").or(`title.ilike.%${query.replace(/[%,()]/g, "")}%,summary.ilike.%${query.replace(/[%,()]/g, "")}%`).limit(25);
       if (topic) q = q.eq("topic", topic);
       const { data } = await q;
       return text(data ?? []);
@@ -79,7 +79,7 @@ const handler = createMcpHandler((server) => {
       description:
         "Free: what verified human curators picked that is now taking off, ranked. Signals per pick: breakout_x (views vs the " +
         "creator's own median), growth_x (views now vs when the curator picked it), adoptions (other verified curators who also " +
-        "picked it). View counts are re-read from TikTok/X/Instagram/YouTube daily. Older picks include the link; fresh ones are " +
+        "picked it). View counts are re-read from TikTok/X/Instagram/YouTube daily. Curators' own posts include the link; picks are " +
         "teasers with the x402 URL + price to unlock that curator's channel.",
       inputSchema: z.object({
         topic: z.enum(TOPICS).optional(),

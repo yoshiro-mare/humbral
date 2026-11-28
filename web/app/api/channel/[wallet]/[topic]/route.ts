@@ -1,4 +1,4 @@
-// PAID: a curator's full fresh topic channel, for humans (the page) and agents (JSON) alike. x402 → USDC on Solana
+// PAID: a curator's whole topic channel (every pick so far, and they stay the buyer's), for humans (the page) and agents (JSON) alike. x402 → USDC on Solana
 // devnet, paid into Humbral's settlement wallet; once the payment settles, one Solana tx splits it: creator 90%
 // (80% + 10% to whoever shared the link) and platform 10% (lib/payouts.ts).
 import { NextRequest, NextResponse, after } from "next/server";
@@ -9,6 +9,7 @@ import { channelItems, getCurator } from "@/lib/channels";
 import { TOPICS } from "@/lib/topics";
 import { recordSale, retryPayouts, settlementWallet, validReferrer } from "@/lib/payouts";
 import { refCookie } from "@/lib/pricing";
+import { setSessionOn } from "@/lib/session";
 
 const parse = (path: string) => {
   const [, , , wallet, topic] = path.split("/");
@@ -41,7 +42,7 @@ const paid = withX402(
           maxTimeoutSeconds: 120,
         },
       ],
-      description: "A verified human curator's fresh topic channel on Humbral: their current picks, in their order, with sources. 90% goes to the curator.",
+      description: "A verified human curator's topic channel on Humbral: every pick so far, in their order, with sources. 90% goes to the curator.",
       mimeType: "application/json",
     },
   },
@@ -65,6 +66,8 @@ export async function GET(req: NextRequest) {
   const kind = req.headers.get("x-humbral-client") === "web" ? "human" : "agent";
   const paymentTx = settled.transaction;
   const paidUsdc = takeSettledUsdc(paymentTx); // split what was actually paid, even if the price changes meanwhile
+  // The payer is now signed in on this browser, so the picks they bought stay open when they come back.
+  if (kind === "human" && buyer) setSessionOn(res, buyer);
   after(async () => {
     try {
       const c = await getCurator(wallet);

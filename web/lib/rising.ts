@@ -3,7 +3,7 @@
 //   breakout  = views now ÷ the creator's own median views (creations)
 //   growth    = views now ÷ views when the curator picked it
 //   adoptions = other verified curators who added it to their slice
-// Respects the time-decay paywall: fresh picks come back with only their signals and x402 unlock URLs (curator channel
+// Respects the paywall: picks come back with only their signals and x402 unlock URLs (curator channel
 // or topic pass), never the link, title or author.
 import "server-only";
 import { db, type ItemRow } from "./db";
@@ -66,7 +66,7 @@ export async function risingPicks({ topic, limit = 10, windowDays = 14 }: { topi
     const adoptions = humans(i);
     const { score, breakout, growth } = scoreOf(i, adoptions);
     if (score <= (best.get(i.url)?.score ?? 0)) continue;
-    const free = !isLocked(i, c.free_after_days); // only fresh slice picks are paid; creations are public
+    const free = !isLocked(i); // picks are always paid; only creations (their own public posts) are open
     best.set(i.url, {
       score: round(score)!,
       // A locked pick carries nothing searchable: no title, no author handle (handle + date would find it).
@@ -91,7 +91,7 @@ export async function risingCreators({ topic, limit = 10, windowDays = 30 }: { t
   for (const i of rows) {
     const c = byWallet.get(i.curator_wallet);
     // A locked pick must not count here: naming its author would give it away.
-    if (!i.author || !c || isLocked(i, c.free_after_days)) continue;
+    if (!i.author || !c || isLocked(i)) continue;
     const k = `${i.platform}:${i.author.toLowerCase()}`;
     const e = by.get(k) ?? { platform: i.platform, author: i.author, topics: new Map<string, number>(), curators: new Set<string>(), scores: [] as number[], views: 0, posts: new Set<string>() };
     if (!e.posts.has(i.url)) { e.views += i.views_latest ?? 0; e.posts.add(i.url); }

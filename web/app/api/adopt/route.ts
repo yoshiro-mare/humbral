@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { attestor, sendAttestorTx } from "@/lib/chain";
 import { curatorPda, recordSignalIx } from "@/lib/humbral";
 import { leafHash } from "@/lib/merkle";
-import { getCurator, isLocked } from "@/lib/channels";
+import { isLocked } from "@/lib/channels";
 
 export const POST = route(async (req: Request) => {
   const wallet = await requireWallet();
@@ -18,8 +18,7 @@ export const POST = route(async (req: Request) => {
   if (!item) return bad("item not found", 404);
   if (item.curator_wallet === wallet) return bad("that's already yours");
   // Adopting copies the whole pick, so a locked one can only be adopted by someone who paid for it.
-  const owner = await getCurator(item.curator_wallet);
-  if (isLocked(item, owner?.free_after_days ?? 7)) {
+  if (isLocked(item)) {
     const { data: bought } = await db.from("unlocks").select("id").eq("buyer", wallet).eq("curator_wallet", item.curator_wallet)
       .eq("topic", item.topic).gte("created_at", item.imported_at).limit(1);
     if (!bought?.length) return bad("unlock this pick before adopting it", 402);

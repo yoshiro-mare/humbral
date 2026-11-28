@@ -10,7 +10,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 export const metadata: Metadata = {
   title: "Humbral: the internet, as people you trust see it",
   description:
-    "Follow the slice of the internet that verified humans actually watch, read and make. Unlock fresh channels with x402 on Solana, for people and AI agents.",
+    "Follow the slice of the internet that verified humans actually watch, read and make. Unlock topic channels with x402 on Solana, for people and AI agents.",
 };
 export const viewport: Viewport = { themeColor: "#171611" };
 
