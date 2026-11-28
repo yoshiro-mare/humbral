@@ -9,6 +9,7 @@ import { NoiseFlood } from "@/components/noise-flood";
 import { ShareButton } from "@/components/share";
 import { SignInToSee, usePaidFetch, useWallet } from "@/components/wallet";
 import { creatorPct, isWalletLike, REF_DAYS, REFERRER_PCT, refCookie } from "@/lib/pricing";
+import { Trending, trendingRefKey } from "./trending";
 
 type Row = {
   wallet: string; name: string; signalScore: number; unlocks: number; agentCalls: number; adoptions: number;
@@ -365,10 +366,22 @@ export function Landing() {
 
 export function Discover() {
   const [topic, setTopic] = useState<string | null>(null);
+  const [trendingTopic, setTrendingTopic] = useState<string | null>(null);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   // A shared topic link (/discover?topic=comedy&ref=wallet) opens that topic and credits the sharer for 7 days.
+  // A shared "Top 10 this week" link (/discover?trending=comedy&ref=wallet) opens that topic there and credits the sharer.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const t = q.get("trending"), r = q.get("ref");
+    if (!t || !(TOPICS as readonly string[]).includes(t)) return;
+    if (isWalletLike(r)) document.cookie = `${trendingRefKey(t)}=${r}; Max-Age=${REF_DAYS * 86_400}; Path=/; SameSite=Lax`;
+    setTrendingTopic(t); // eslint-disable-line react-hooks/set-state-in-effect
+    const timer = setTimeout(() => document.getElementById("trending")?.scrollIntoView({ behavior: "smooth" }), 600);
+    return () => clearTimeout(timer);
+  }, []);
+
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const t = q.get("topic"), r = q.get("ref");
@@ -437,6 +450,8 @@ export function Discover() {
           </div>
         )}
       </section>
+
+      <Trending topic={topic ?? trendingTopic} />
 
       {rows && rows.length > 0 && <Leaderboard rows={rows} topic={topic} />}
 

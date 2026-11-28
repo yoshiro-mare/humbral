@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { channelOverview, getCurator } from "@/lib/channels";
 import { TOPICS } from "@/lib/topics";
 import { risingCreators, risingPicks } from "@/lib/rising";
+import { DEFAULT_REGION, LANGS, langOf, regionOf, trendingOverview, TREND_TOPICS } from "@/lib/trending";
 
 const base = () => process.env.NEXT_PUBLIC_APP_URL ?? "https://humbral.vercel.app";
 const text = (v: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }] });
@@ -104,6 +105,38 @@ const handler = createMcpHandler((server) => {
       }),
     },
     async ({ topic, limit, window_days }) => text(await risingCreators({ topic, limit, windowDays: window_days })),
+  );
+
+  server.registerTool(
+    "trending_picks",
+    {
+      title: "Top 10 this week, curated by Firecrawl",
+      description:
+        "Free preview: per topic, the 10 most viewed TikToks (by country), Instagram posts and YouTube videos (by language) " +
+        "right now, found by Firecrawl Alexandria. Teasers only (platform, rank, views); the x402 URL + price unlocks a topic's " +
+        "links. Platform picks, not verified-human curation: use list_curators / rising_picks for human signal.",
+      inputSchema: z.object({
+        topic: z.enum(TREND_TOPICS as [string, ...string[]]).optional(),
+        region: z.string().length(2).optional().describe("Two-letter country code for the TikTok list (default US)."),
+        language: z.enum(LANGS as [string, ...string[]]).optional().describe("Language of the Instagram and YouTube lists (default en)."),
+      }),
+    },
+    async ({ topic, region, language }) => {
+      const country = regionOf(region) ?? DEFAULT_REGION;
+      const lang = langOf(language);
+      const o = await trendingOverview(country, lang, null);
+      return text({
+        refresh_days: o.refresh_days,
+        topics: o.topics.filter((t) => !topic || t.topic === topic).map((t) => ({
+          topic: t.topic, picks: t.count, sources: t.sources,
+          teasers: Object.fromEntries(Object.entries(t.lists).map(([p, l]) => [p, l.map((x) => ({ rank: x.rank, views: x.views }))])),
+          unlock: {
+            method: "GET", url: `${base()}/api/trending/${t.topic}?region=${country}&lang=${lang}`,
+            price_usdc: o.price_usdc, protocol: "x402", network: "solana-devnet",
+          },
+        })),
+      });
+    },
   );
 });
 

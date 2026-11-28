@@ -74,3 +74,12 @@ export function passSplit(paidUsdc: number, withReferrer: boolean, prices: Map<s
 export const REF_DAYS = 7;
 export const refCookie = (curator: string) => `humbral_ref_${curator}`;
 export const isWalletLike = (s: string | null | undefined): s is string => !!s && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
+
+/**
+ * "Top 10 this week · curated by Firecrawl" (Discover): platform-owned picks, no curator. One price per topic for all
+ * of its lists (TikTok, Instagram, YouTube). Humbral 85%, or 85/15 with whoever shared the link. A purchase opens the
+ * lists until they are next refreshed (every TRENDING_REFRESH_DAYS).
+ */
+export const TRENDING_PRICE = 0.1;
+export const TRENDING_REFERRER_PCT = 15;
+export const TRENDING_REFRESH_DAYS = 30;

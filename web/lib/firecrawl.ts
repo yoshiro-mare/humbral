@@ -65,9 +65,9 @@ export type RawItem = {
 };
 
 /** Browsers can't render TikTok's HEIC covers: prefer the JPEG variant in a url_list. */
-const jpeg = (list?: string[]) => list?.find((u) => /\.jpe?g(\?|$)/i.test(u.split("?")[0]) || u.includes(".jpeg")) ?? list?.find((u) => !u.includes(".heic")) ?? list?.[0];
+export const jpeg = (list?: string[]) => list?.find((u) => /\.jpe?g(\?|$)/i.test(u.split("?")[0]) || u.includes(".jpeg")) ?? list?.find((u) => !u.includes(".heic")) ?? list?.[0];
 
-const iso = (unix?: number) => (unix ? new Date(unix * 1000).toISOString() : undefined);
+export const iso = (unix?: number) => (unix ? new Date(unix * 1000).toISOString() : undefined);
 
 /**
  * A creator's own public posts — the "Creations" section. `meta.avatar` is filled with the account's profile picture

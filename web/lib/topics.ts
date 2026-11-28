@@ -34,6 +34,55 @@ export function ruleTopic(text: string): Topic | null {
 let genai: GoogleGenAI | undefined;
 const MODEL = process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";
 
+export type Screened = { lang: string | null; promo: boolean };
+
+/**
+ * Read many posts in one Gemini call: the language each is written in (ISO 639-1, lowercase; null where unsure) and
+ * whether it's a company promoting itself (product launch, brand campaign, bank or app ad), even when it isn't
+ * labeled as an ad. Returns null when Gemini is unavailable, so callers can tell "no" from "couldn't check".
+ */
+export async function screenPosts(texts: { text: string; author: string }[]): Promise<Screened[] | null> {
+  if (!texts.length || !process.env.GEMINI_API_KEY) return null;
+  genai ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  try {
+    const prompt =
+      `For each numbered social post or video (account, then text):\n` +
+      `- lang: the ISO 639-1 code of the language it is written in (en, es, pt, fr…). Hashtags, names, brands and emoji ` +
+      `don't decide it: judge the actual words. "und" when there are no real words.\n` +
+      `- promo: true ONLY when a company is selling or advertising a product or service it makes (a phone or appliance ` +
+      `launch, a bank, an app, a brand campaign, a paid partnership), even if it isn't labeled as an ad. False for ` +
+      `content people watch for itself: creators, comedians, journalists, news outlets, TV channels, broadcasters, ` +
+      `sports leagues and their highlights, shows and their episodes, athletes, educators, even when the account is a ` +
+      `big brand. When unsure, false.\n\n` +
+      texts.map((t, i) => `${i}. @${t.author}: ${t.text.replace(/\s+/g, " ").slice(0, 300)}`).join("\n");
+    const res = await genai.models.generateContent({
+      model: MODEL,
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: { i: { type: Type.INTEGER }, lang: { type: Type.STRING }, promo: { type: Type.BOOLEAN } },
+            required: ["i", "lang", "promo"],
+          },
+        },
+      },
+    });
+    const out: Screened[] = texts.map(() => ({ lang: null, promo: false }));
+    for (const r of JSON.parse(res.text ?? "[]") as { i: number; lang: string; promo: boolean }[]) {
+      if (!(r.i >= 0 && r.i < out.length)) continue;
+      const l = r.lang?.toLowerCase();
+      out[r.i] = { lang: /^[a-z]{2}$/.test(l) ? l : null, promo: !!r.promo };
+    }
+    return out;
+  } catch (e) {
+    console.error("gemini screening failed", e);
+    return null;
+  }
+}
+
 /** Classify many texts in one Gemini call. Falls back to rules / "other" on any failure. */
 export async function classifyTexts(texts: string[]): Promise<{ topic: Topic; summary: string }[]> {
   const fallback = texts.map((t) => ({ topic: ruleTopic(t) ?? ("other" as Topic), summary: t.slice(0, 140) }));
