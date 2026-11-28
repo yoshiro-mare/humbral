@@ -181,7 +181,7 @@ function Hero({ images }: { images: string[] }) {
           into calm topic channels. Their picks cost a few cents, the money goes to the person, and what you unlock stays yours.
         </p>
         <div className="flex flex-wrap gap-3">
-          <Link href="/discover" className="btn-light">Explore people <Arrow className="h-4 w-4" /></Link>
+          <Link href="/discover" className="btn-light">Explore People&apos;s Portion of The Internet <Arrow className="h-4 w-4" /></Link>
           <Link href="/me" className="btn-veil">Share your slice</Link>
         </div>
       </div>
@@ -238,6 +238,17 @@ function Why() {
           </Reveal>
         ))}
       </div>
+      {/* The big way in: centered, dark and glowing against the noise, in the page's display type. */}
+      <Reveal delay={80} className="relative z-10 flex justify-center pt-6 sm:pt-10">
+        <Link href="/discover"
+          className="group relative inline-flex items-center gap-4 rounded-full bg-ink py-4 pl-8 pr-4 text-paper shadow-[0_24px_70px_rgba(40,55,50,0.35)] ring-1 ring-white/30 transition duration-500 hover:-translate-y-1 hover:shadow-[0_34px_90px_rgba(40,55,50,0.45)] sm:py-5 sm:pl-10 sm:pr-5">
+          <span className="breathe pointer-events-none absolute -inset-3 -z-10 rounded-full bg-[radial-gradient(closest-side,rgba(141,156,151,0.55),transparent)] blur-xl" />
+          <span className="display text-balance text-left text-xl leading-tight sm:text-3xl">Explore People&apos;s Portion of The Internet</span>
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-paper text-ink transition duration-500 group-hover:translate-x-1 sm:h-14 sm:w-14">
+            <Arrow className="h-5 w-5 sm:h-6 sm:w-6" />
+          </span>
+        </Link>
+      </Reveal>
       <Reveal delay={120} className="flex justify-center py-6 sm:py-10">
         <p data-signal-anchor className="display max-w-4xl text-balance text-center text-2xl leading-snug text-fg/65 sm:text-[2.1rem] sm:leading-[1.25]">
           Human curation gives signal, but only if it is structured for agents, kept fresh, and payable in micropayments
@@ -319,12 +330,11 @@ function Signal() {
       <div className="absolute inset-0 bg-gradient-to-t from-[#3a4743]/70 via-transparent to-transparent" />
       <div className="relative flex flex-col gap-7 px-7 py-16 text-white sm:px-12 sm:py-24 lg:px-16">
         <p className="eyebrow text-white/80">signal</p>
-        <h2 className="display max-w-4xl text-balance text-[34px] leading-[1.05] sm:text-5xl lg:text-6xl">
-          Humbral is where high-signal human curation becomes a scarce and valuable asset.
-        </h2>
-        <p className="max-w-2xl text-lg leading-relaxed text-white/90 sm:text-xl">
-          Your monetizable knowledge base on Solana, powered by Firecrawl/Alexandria.
-        </p>
+        <h2 className="display max-w-4xl text-balance text-[40px] leading-[1.02] sm:text-6xl lg:text-7xl">Taste, measured in public.</h2>
+        <div className="max-w-3xl space-y-3 text-lg leading-relaxed text-white/90 sm:text-2xl sm:leading-snug">
+          <p>Humbral is where high-signal human curation becomes a scarce and valuable asset.</p>
+          <p className="text-white/75">Your monetizable knowledge base on Solana, powered by Firecrawl/Alexandria.</p>
+        </div>
         <p className="eyebrow max-w-2xl leading-relaxed text-white/70">
           Verified humans. Their own portion of the internet. Payable in micropayments via x402.
         </p>
