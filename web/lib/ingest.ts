@@ -76,7 +76,7 @@ export async function ingestExport(wallet: string, urls: string[], limit = 25) {
   const pick = urls.filter((u) => !have.has(u)).slice(0, limit);
   const raws: RawItem[] = [];
   for (let i = 0; i < pick.length; i += CONCURRENCY) {
-    const got = await Promise.all(pick.slice(i, i + CONCURRENCY).map(lookupPost));
+    const got = await Promise.all(pick.slice(i, i + CONCURRENCY).map((u) => lookupPost(u)));
     for (const g of got) if (g) raws.push(g);
   }
   const { added } = await ingestRaw(wallet, "slice", raws);

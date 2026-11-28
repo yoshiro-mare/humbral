@@ -160,6 +160,15 @@ export async function scrapeLink(url: string): Promise<{ title: string; text: st
   };
 }
 
+/**
+ * Read a page live (maxAge 0 skips Firecrawl's cache) and return only its metadata. For YouTube, Instagram and X
+ * profiles, `description` is the bio: this is how handle proofs see a bio seconds after it's saved.
+ */
+export async function freshMeta(url: string): Promise<Record<string, unknown>> {
+  const d = await post<{ metadata?: Record<string, unknown> }>("/scrape", { url, formats: ["markdown"], maxAge: 0 });
+  return d.metadata ?? {};
+}
+
 /** Pull every social/web URL out of a platform data export (TikTok/X/Instagram JSON, HTML or txt). */
 export function urlsFromExport(text: string): string[] {
   const re = /https?:\/\/(?:www\.|m\.|vm\.)?(?:tiktok(?:v)?\.com|x\.com|twitter\.com|instagram\.com|youtube\.com|youtu\.be)\/[^\s"'<>\\)]+/gi;
@@ -178,7 +187,7 @@ export function platformOf(url: string): RawItem["platform"] {
 }
 
 /** Look up one shared/liked social post through Alexandria (2 credits). Web links go through scrapeLink. */
-export async function lookupPost(url: string): Promise<RawItem | null> {
+export async function lookupPost(url: string, opts: { fullText?: boolean } = {}): Promise<RawItem | null> {
   const platform = platformOf(url);
   try {
     if (platform === "tiktok") {
@@ -195,7 +204,7 @@ export async function lookupPost(url: string): Promise<RawItem | null> {
     }
     if (platform === "youtube") {
       const v = await alexandria("scrapecreators", "youtube/video", { url });
-      return { platform, externalId: v.id, url, author: v.channel?.handle ?? "", text: `${v.title}\n${(v.description ?? "").slice(0, 400)}`,
+      return { platform, externalId: v.id, url, author: v.channel?.handle ?? "", text: `${v.title}\n${opts.fullText ? v.description ?? "" : (v.description ?? "").slice(0, 400)}`,
         thumbnail: v.thumbnail, postedAt: v.publishDate ?? undefined, views: Number(v.viewCountInt) || undefined };
     }
     if (platform === "instagram") {

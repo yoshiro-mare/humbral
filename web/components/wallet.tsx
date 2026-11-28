@@ -13,8 +13,14 @@ const KEY = "humbral-wallet";
 
 type Me = {
   wallet: string | null; curator: Record<string, unknown> | null;
-  handles: { platform: string; handle: string; verified: boolean; verify_code: string | null; synced_at?: string | null }[];
-  stats?: { creations: number; slice: number; unsealed: number };
+  handles: {
+    platform: string; handle: string; verified: boolean; verify_code: string | null; synced_at?: string | null;
+    /** Last time Humbral read the bio for a pending check, and what it saw. */
+    checked_at?: string | null; seen_bio?: string | null;
+    /** Proven handles go on Solana with the next seal (one signature for all accounts). */
+    on_chain?: boolean;
+  }[];
+  stats?: { creations: number; slice: number; unsealed: number; unlinked?: number };
 };
 type Ctx = {
   account?: UiWalletAccount;

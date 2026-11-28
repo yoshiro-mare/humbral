@@ -91,3 +91,9 @@ alter default privileges in schema public grant all on tables to service_role;
 alter table handles add column if not exists synced_at timestamptz;
 alter table items   add column if not exists views_checked_at timestamptz;
 create index if not exists items_rising on items (imported_at desc) where views_latest is not null;
+
+-- 2026-11 handle proof (see migrations-2026-11-handle-proof.sql)
+alter table handles add column if not exists checked_at timestamptz;
+alter table handles add column if not exists seen_bio   text;
+alter table handles add column if not exists created_at timestamptz not null default now();
+create index if not exists handles_pending on handles (checked_at) where not verified;

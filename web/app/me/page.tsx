@@ -103,25 +103,54 @@ function Register({ account }: { account: UiWalletAccount }) {
   );
 }
 
-function Handles({ account }: { account: UiWalletAccount }) {
+function Handles() {
   const { me, refreshMe } = useWallet();
-  const sendTx = useSendServerTx(account);
   const { busy, run, Msg } = useAction();
   const [code, setCode] = useState<string | null>(null);
   const [url, setUrl] = useState("");
   const [copied, setCopied] = useState(false);
   const verified = (me?.handles ?? []).filter((h) => h.verified);
+  // Saved checks whose code wasn't in the bio yet: Humbral keeps re-reading them (here on open, and daily).
+  const pending = (me?.handles ?? []).filter((h) => !h.verified && h.checked_at);
+  const rechecked = useRef(false);
   const PL: Record<string, string> = { x: "X", tiktok: "TikTok", instagram: "Instagram", youtube: "YouTube" };
 
   useEffect(() => {
     fetch("/api/handles/code").then((r) => r.json()).then((j) => setCode(j.code ?? null));
   }, []);
 
+  const recheck = async () => {
+    const r = await post("/api/handles/recheck");
+    await refreshMe();
+    return r.results as { platform: string; handle: string; verified: boolean }[];
+  };
+
+  useEffect(() => {
+    if (!pending.length || rechecked.current) return;
+    rechecked.current = true;
+    void recheck().catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending.length]);
+
   return (
     <div className="space-y-3">
       {verified.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {verified.map((h) => <span key={h.platform + h.handle} className="chip border-good text-good">✓ {PL[h.platform] ?? h.platform} @{h.handle}</span>)}
+        </div>
+      )}
+      {pending.length > 0 && (
+        <div className="space-y-1 text-xs text-muted">
+          {pending.map((h) => (
+            <p key={h.platform + h.handle}>
+              Checking {PL[h.platform] ?? h.platform} @{h.handle} for your code on our own (last look {ago(h.checked_at) ?? "just now"}).{" "}
+              <button className="text-sand underline-offset-4 hover:underline disabled:opacity-50" disabled={!!busy} onClick={() => run("recheck", async () => {
+                const res = await recheck();
+                const hit = res.filter((r) => r.verified).map((r) => `@${r.handle}`);
+                return hit.length ? `${hit.join(", ")} verified. Your posts are on their way in below.` : "Not there yet. We'll keep checking.";
+              })}>{busy === "recheck" ? "Checking…" : "Check now"}</button>
+            </p>
+          ))}
         </div>
       )}
       <ol className="list-decimal space-y-2 pl-5 text-sm text-muted">
@@ -134,20 +163,22 @@ function Handles({ account }: { account: UiWalletAccount }) {
           )}
         </li>
         <li>Paste your <b className="text-fg">profile link</b> (or the post link) and press Verify. Then you can remove the code.</li>
-        <li className="list-none text-xs">Free: Humbral pays the Solana fees. You only sign.</li>
+        <li className="list-none text-xs">Free, and no signature here: your accounts go on Solana together the next time you seal.</li>
       </ol>
       <div className="flex flex-wrap gap-2">
         <input className="input max-w-lg" placeholder="https://www.tiktok.com/@you  ·  instagram.com/you  ·  x.com/you  ·  or a post link" value={url} onChange={(e) => setUrl(e.target.value)} />
         <button className="btn" disabled={!url || !!busy} onClick={() => run("verify", async () => {
           const r = await post("/api/handles/verify", { url });
           if (r.alreadyVerified) return `@${r.handle} is already verified.`;
-          const sig = await sendTx(r.transaction);
-          await waitForConfirm(sig);
-          await post("/api/handles/confirm", { platform: r.platform, handle: r.handle, signature: sig });
           await refreshMe();
+          if (!r.verified) {
+            // TikTok lags by hours (nothing the curator did wrong); elsewhere we read the bio live, so a miss is real.
+            if (r.platform === "tiktok") return r.message;
+            throw new Error(r.message);
+          }
           setUrl("");
-          return `${PL[r.platform]} @${r.handle} verified and recorded on Solana. Your posts are on their way in below. You can remove the code now.`;
-        })}>{busy ? "Checking with Firecrawl…" : "Verify"}</button>
+          return `${PL[r.platform]} @${r.handle} verified. Your posts are on their way in below. You can remove the code now.`;
+        })}>{busy === "verify" ? "Reading your bio…" : "Verify"}</button>
       </div>
       <Msg />
     </div>
@@ -228,8 +259,14 @@ function Imports({ account, shareToken }: { account: UiWalletAccount; shareToken
     await waitForConfirm(sig);
     await post("/api/batch/confirm", { batches: b.batches, signature: sig });
     await refreshMe();
-    return `Sealed ${b.count} items on Solana.`;
+    const accounts = (b.handles ?? []).map((h: { handle: string }) => `@${h.handle}`);
+    return `On Solana: ${[b.count ? `${b.count} item${b.count === 1 ? "" : "s"}` : "", accounts.join(", ")].filter(Boolean).join(" and ")}.`;
   });
+  const unlinked = stats?.unlinked ?? 0;
+  const toSeal = [
+    unlinked ? `${unlinked} account${unlinked === 1 ? "" : "s"}` : "",
+    stats?.unsealed ? `${stats.unsealed} new item${stats.unsealed === 1 ? "" : "s"}` : "",
+  ].filter(Boolean).join(" and ");
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
@@ -299,11 +336,11 @@ function Imports({ account, shareToken }: { account: UiWalletAccount; shareToken
         </div>
       )}
 
-      {!!stats?.unsealed && (
+      {!!toSeal && (
         <div className="flex flex-col gap-3 rounded-3xl border border-white/60 bg-white/35 p-5 backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between md:col-span-2">
           <div>
-            <p className="font-medium">{stats.unsealed} new item{stats.unsealed === 1 ? "" : "s"} not sealed yet</p>
-            <p className="text-xs text-muted">Sealing puts a tamper-proof fingerprint on Solana, so anyone can check you picked them first. Free, one signature.</p>
+            <p className="font-medium">{toSeal} not on Solana yet</p>
+            <p className="text-xs text-muted">Sealing puts a tamper-proof record on Solana: which accounts are yours and what you picked first. Free, one signature for all of it.</p>
           </div>
           <button className="btn shrink-0" disabled={!!busy} onClick={seal}><Seal className="h-4 w-4" />{busy === "seal" ? "Sealing…" : "Seal on Solana"}</button>
         </div>
@@ -345,7 +382,7 @@ function Dashboard({ account }: { account: UiWalletAccount }) {
       {curator && (
         <Step n={3} title="Connect your accounts" done={verified}
           hint="Prove a TikTok, Instagram, X or YouTube account is yours. Free, and it takes a few seconds.">
-          <Handles account={account} />
+          <Handles />
         </Step>
       )}
       {curator && (

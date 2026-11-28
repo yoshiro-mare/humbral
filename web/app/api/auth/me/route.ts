@@ -13,15 +13,18 @@ export async function GET() {
   if (!wallet) return NextResponse.json({ wallet: null });
   const [{ data: curator }, h, creations, slice, unsealedCreations, unsealedSlice] = await Promise.all([
     db.from("curators").select("*").eq("wallet", wallet).maybeSingle(),
-    db.from("handles").select("platform,handle,verified,verify_code,synced_at").eq("curator_wallet", wallet),
+    db.from("handles").select("platform,handle,verified,verify_code,synced_at,checked_at,seen_bio,tx").eq("curator_wallet", wallet),
     count(wallet, "creation"), count(wallet, "slice"), count(wallet, "creation", true), count(wallet, "slice", true),
   ]);
-  // Before supabase/migrations-2026-11-freshness.sql runs, synced_at doesn't exist: don't lose the handles over it.
+  // Before the supabase/migrations-2026-11-*.sql files run, newer columns don't exist: don't lose the handles over it.
   const handles = h.error
-    ? (await db.from("handles").select("platform,handle,verified,verify_code").eq("curator_wallet", wallet)).data
+    ? (await db.from("handles").select("platform,handle,verified,verify_code,tx").eq("curator_wallet", wallet)).data
     : h.data;
+  // tx stays server-side: the page only needs to know whether the account is on Solana yet.
+  const out = (handles ?? []).map(({ tx, ...rest }: { tx?: string | null }) => ({ ...rest, on_chain: !!tx }));
+  const unlinked = out.filter((x) => (x as { verified?: boolean }).verified && !x.on_chain).length;
   return NextResponse.json({
-    wallet, curator, handles: handles ?? [],
-    stats: { creations, slice, unsealed: unsealedCreations + unsealedSlice },
+    wallet, curator, handles: out,
+    stats: { creations, slice, unsealed: unsealedCreations + unsealedSlice, unlinked },
   });
 }
