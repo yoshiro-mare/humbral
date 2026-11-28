@@ -2,6 +2,7 @@
 // Share a curator or one of their slices. The link carries the sharer's wallet (?ref=): anyone who unlocks through
 // it within 7 days sends the sharer 10% of the price, paid in the same split transaction as the curator.
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, Link as LinkIcon, Share } from "./icons";
 import { useWallet } from "./wallet";
 import { REF_DAYS, REFERRER_PCT } from "@/lib/pricing";
@@ -11,8 +12,8 @@ const TEXTS = {
   b: (name: string) => `See the exact portion of the internet ${name} is watching right now.\nVerified human signal on Humbral`,
 } as const;
 
-export function ShareButton({ curator, name, topic, topicLabel, onPhoto = false, align = "left" }: {
-  curator: string; name: string; topic?: string; topicLabel?: string; onPhoto?: boolean; align?: "left" | "right";
+export function ShareButton({ curator, name, topic, topicLabel, onPhoto = false }: {
+  curator: string; name: string; topic?: string; topicLabel?: string; onPhoto?: boolean;
 }) {
   const { account } = useWallet();
   const [open, setOpen] = useState(false);
@@ -68,12 +69,22 @@ export function ShareButton({ curator, name, topic, topicLabel, onPhoto = false,
   const native = () => navigator.share({ title: `${name} on Humbral`, text, url: link() }).catch(() => {});
 
   return (
-    <div ref={box} className="relative inline-block">
-      <button className={onPhoto ? "btn-veil" : "btn-ghost"} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+    <>
+      <button className={onPhoto ? "btn-veil" : "btn-ghost"} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
         <Share className="h-4 w-4" /> Share
       </button>
-      {open && (
-        <div className={`absolute z-30 mt-2 w-[min(22rem,calc(100vw-2rem))] space-y-4 rounded-3xl border border-white/70 bg-[#eef0eb]/95 p-4 text-left text-fg shadow-[0_24px_60px_rgba(40,55,50,0.25)] backdrop-blur-2xl ${align === "right" ? "right-0" : "left-0"}`}>
+      {/* Rendered on <body>: nothing on the page (cards, clipped heroes) can cover or cut it. Sheet on phones, dialog on desktop. */}
+      {open && createPortal(
+        <div className="fixed inset-0 z-[100] flex items-end justify-center bg-[#1d2420]/35 backdrop-blur-sm sm:items-center sm:p-6">
+        <div ref={box} role="dialog" aria-modal="true" aria-label={`Share ${name}`}
+          className="max-h-[90dvh] w-full space-y-4 overflow-y-auto rounded-t-3xl border border-white/70 bg-[#eef0eb] p-5 text-left text-fg shadow-[0_24px_60px_rgba(40,55,50,0.3)] sm:max-w-sm sm:rounded-3xl">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="eyebrow">share</p>
+              <p className="display mt-1 text-xl">{name}{topicLabel ? ` · ${topicLabel}` : ""}</p>
+            </div>
+            <button className="rounded-full px-2 text-xl leading-none text-muted hover:text-fg" aria-label="Close" onClick={() => setOpen(false)}>×</button>
+          </div>
           <button className="btn w-full" onClick={copy}>
             {copied ? <Check className="h-4 w-4" /> : <LinkIcon className="h-4 w-4" />}{copied ? "Link copied" : "Copy link"}
           </button>
@@ -108,7 +119,9 @@ export function ShareButton({ curator, name, topic, topicLabel, onPhoto = false,
                 : `Connect a wallet first and your link earns you ${REFERRER_PCT}% of every unlock it brings in, for ${REF_DAYS} days.`}
           </p>
         </div>
+        </div>,
+        document.body,
       )}
-    </div>
+    </>
   );
 }

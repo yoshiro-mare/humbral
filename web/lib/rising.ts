@@ -7,6 +7,7 @@
 import "server-only";
 import { db, type ItemRow } from "./db";
 import type { Topic } from "./topics";
+import { isLocked } from "./channels";
 
 const base = () => process.env.NEXT_PUBLIC_APP_URL ?? "https://humbral.vercel.app";
 const round = (x: number | null) => (x == null ? null : Math.round(x * 10) / 10);
@@ -61,7 +62,7 @@ export async function risingPicks({ topic, limit = 10, windowDays = 14 }: { topi
     const adoptions = humans(i);
     const { score, breakout, growth } = scoreOf(i, adoptions);
     if (score <= (best.get(i.url)?.score ?? 0)) continue;
-    const free = new Date(i.imported_at).getTime() < Date.now() - c.free_after_days * 86_400_000;
+    const free = !isLocked(i, c.free_after_days); // only fresh slice picks are paid; creations are public
     best.set(i.url, {
       score: round(score)!,
       topic: i.topic, platform: i.platform, section: i.section, author: i.author, posted_at: i.posted_at,
