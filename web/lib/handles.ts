@@ -28,19 +28,31 @@ const str = (v: unknown) => (typeof v === "string" ? v : Array.isArray(v) && typ
 
 /** The account's bio as the platform shows it to us right now (TikTok: as of Alexandria's cached feed). */
 export async function readBio(platform: Platform, handle: string): Promise<string | null> {
+  return (await readProfile(platform, handle)).bio;
+}
+
+/** Bio plus profile picture, from the same single read. */
+export async function readProfile(platform: Platform, handle: string): Promise<{ bio: string | null; avatar: string | null }> {
   const h = handle.toLowerCase();
   if (platform === "tiktok") {
+    const meta: { avatar?: string } = {};
     const d = await alexandria("scrapecreators", "tiktok/user-videos", { handle });
     const author = (d.aweme_list ?? []).map((v: { author?: { unique_id?: string; signature?: string } }) => v.author)
-      .find((a: { unique_id?: string } | undefined) => a?.unique_id?.toLowerCase() === h);
-    return author?.signature ?? null;
+      .find((a: { unique_id?: string } | undefined) => a?.unique_id?.toLowerCase() === h) as
+      { signature?: string; avatar_300x300?: { url_list?: string[] }; avatar_thumb?: { url_list?: string[] } } | undefined;
+    const pics = author?.avatar_300x300?.url_list ?? author?.avatar_thumb?.url_list ?? [];
+    meta.avatar = pics.find((u) => !u.includes(".heic")) ?? pics[0];
+    return { bio: author?.signature ?? null, avatar: meta.avatar ?? null };
   }
   const url = platform === "youtube" ? `https://www.youtube.com/@${handle}/about`
     : platform === "instagram" ? `https://www.instagram.com/${handle}/` : `https://x.com/${handle}`;
+  let avatar: string | null = null;
   try {
     const m = await freshMeta(url);
+    // On a profile page the share image is the account's picture (YouTube channel avatar, X/Instagram profile photo).
+    avatar = str(m["og:image"]) ?? str(m.ogImage);
     const bio = str(m.description) ?? str(m["og:description"]) ?? str(m.ogDescription);
-    if (bio) return bio;
+    if (bio) return { bio, avatar };
   } catch (e) {
     console.error("readBio fresh", platform, handle, e);
   }
@@ -49,21 +61,38 @@ export async function readBio(platform: Platform, handle: string): Promise<strin
     const d = await alexandria("scrapecreators", "x/user-posts", { handle });
     for (const t of d.tweets ?? []) {
       const u = t.core?.user_results?.result?.legacy;
-      if (u?.screen_name?.toLowerCase() === h && typeof u.description === "string") return u.description;
+      if (u?.screen_name?.toLowerCase() === h && typeof u.description === "string") {
+        return { bio: u.description, avatar: avatar ?? u.profile_image_url_https?.replace("_normal.", "_400x400.") ?? null };
+      }
     }
   }
-  return null;
+  return { bio: null, avatar };
 }
 
 export const hasCode = (text: string | null | undefined, code: string) => !!text && text.toLowerCase().includes(code.toLowerCase());
 
 /** Record a check. Never downgrades a verified row (callers only save misses for unverified handles). */
-export async function saveCheck(wallet: string, platform: Platform, handle: string, code: string, verified: boolean, bio: string | null) {
-  const { error } = await db.from("handles").upsert(
-    { curator_wallet: wallet, platform, handle, verify_code: code, verified, checked_at: new Date().toISOString(), seen_bio: bio?.slice(0, 500) ?? null },
-    { onConflict: "platform,handle" },
-  );
+export async function saveCheck(wallet: string, platform: Platform, handle: string, code: string, verified: boolean, bio: string | null, avatar?: string | null) {
+  const row: Record<string, unknown> = {
+    curator_wallet: wallet, platform, handle, verify_code: code, verified, checked_at: new Date().toISOString(), seen_bio: bio?.slice(0, 500) ?? null,
+  };
+  if (avatar) row.avatar_url = avatar;
+  const { error } = await db.from("handles").upsert(row, { onConflict: "platform,handle" });
   if (error) throw error;
+}
+
+/** Which verified account's picture represents a curator: stable CDNs first (X, YouTube), expiring ones last. */
+const AVATAR_ORDER: Platform[] = ["x", "youtube", "instagram", "tiktok"];
+export async function avatarsFor(wallets: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!wallets.length) return out;
+  const { data, error } = await db.from("handles").select("curator_wallet,platform,avatar_url")
+    .in("curator_wallet", wallets).eq("verified", true).not("avatar_url", "is", null);
+  if (error) return out; // before the 2026-11-discover migration
+  const rows = (data ?? []) as { curator_wallet: string; platform: Platform; avatar_url: string }[];
+  rows.sort((a, b) => AVATAR_ORDER.indexOf(a.platform) - AVATAR_ORDER.indexOf(b.platform));
+  for (const r of rows) if (!out.has(r.curator_wallet)) out.set(r.curator_wallet, r.avatar_url);
+  return out;
 }
 
 /** What to tell the curator when the code isn't in the bio we read. */
@@ -96,9 +125,9 @@ export async function recheckPending(opts: { wallet?: string; minAgeMs?: number;
   const results = [];
   for (const h of (data ?? []) as Pending[]) {
     try {
-      const bio = await readBio(h.platform, h.handle);
+      const { bio, avatar } = await readProfile(h.platform, h.handle);
       const verified = hasCode(bio, h.verify_code);
-      await db.from("handles").update({ verified, checked_at: new Date().toISOString(), seen_bio: bio?.slice(0, 500) ?? null })
+      await db.from("handles").update({ verified, checked_at: new Date().toISOString(), seen_bio: bio?.slice(0, 500) ?? null, ...(avatar ? { avatar_url: avatar } : {}) })
         .eq("platform", h.platform).eq("handle", h.handle).eq("curator_wallet", h.curator_wallet).eq("verified", false);
       results.push({ platform: h.platform, handle: h.handle, verified });
     } catch (e) {

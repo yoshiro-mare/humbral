@@ -44,6 +44,33 @@ export function split(priceUsdc: number, withReferrer: boolean) {
 
 export const creatorPct = (withReferrer: boolean) => 100 - PLATFORM_PCT - (withReferrer ? REFERRER_PCT : 0);
 
+/**
+ * Topic pass: this week's fresh picks in one topic from every curator. $0.05 per curator included, capped at $0.50,
+ * so each curator earns about what one profile unlock pays and the pass never undercuts buying a single person.
+ */
+export const PASS_PER_CURATOR = 0.05;
+export const PASS_CAP = 0.5;
+export const passPrice = (curators: number) => Math.min(Math.max(curators, 1) * PASS_PER_CURATOR, PASS_CAP);
+
+/**
+ * Split a pass: platform and referrer as usual; the curators' share by how many of the unlocked picks each one
+ * contributed. Integer base units; any rounding remainder goes to the biggest contributor, so parts add up exactly.
+ */
+export function passSplit(priceUsdc: number, withReferrer: boolean, picks: Map<string, number>) {
+  const s = split(priceUsdc, withReferrer);
+  const entries = [...picks.entries()].sort((a, b) => b[1] - a[1]);
+  const totalPicks = BigInt(entries.reduce((n, [, k]) => n + k, 0));
+  const creators = new Map<string, bigint>();
+  let given = 0n;
+  for (const [w, k] of entries) {
+    const part = totalPicks ? (s.creator * BigInt(k)) / totalPicks : 0n;
+    creators.set(w, part);
+    given += part;
+  }
+  if (entries.length) creators.set(entries[0][0], creators.get(entries[0][0])! + (s.creator - given));
+  return { total: s.total, platform: s.platform, referrer: s.referrer, creators };
+}
+
 /** Share links carry the sharer's wallet for this long. */
 export const REF_DAYS = 7;
 export const refCookie = (curator: string) => `humbral_ref_${curator}`;

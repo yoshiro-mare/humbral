@@ -14,7 +14,8 @@ type Handle = { curator_wallet: string; platform: RawItem["platform"]; handle: s
 
 /** Pull one creator feed: insert new posts, update views on the ones we already have. */
 export async function syncHandle(h: Handle) {
-  const raws = (await importCreations(h.platform, h.handle)).slice(0, 30);
+  const meta: { avatar?: string } = {};
+  const raws = (await importCreations(h.platform, h.handle, meta)).slice(0, 30);
   const med = median(raws.map((r) => r.views ?? NaN));
   const have = await existingUrls(h.curator_wallet, raws.map((r) => r.url));
   const fresh = raws.filter((r) => !have.has(r.url));
@@ -24,7 +25,9 @@ export async function syncHandle(h: Handle) {
     db.from("items").update({ views_latest: r.views, author_median_views: med })
       .eq("curator_wallet", h.curator_wallet).eq("url", r.url).eq("section", "creation"),
   ));
-  await db.from("handles").update({ synced_at: new Date().toISOString() }).eq("platform", h.platform).eq("handle", h.handle);
+  // TikTok/Instagram picture URLs are signed and expire, so each sync stores the current one.
+  await db.from("handles").update({ synced_at: new Date().toISOString(), ...(meta.avatar ? { avatar_url: meta.avatar } : {}) })
+    .eq("platform", h.platform).eq("handle", h.handle);
   return { platform: h.platform, handle: h.handle, added, refreshed: old.length };
 }
 

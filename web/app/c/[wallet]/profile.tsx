@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import type { UiWalletAccount } from "@wallet-standard/react";
-import { ChannelCard, Cover, Empty, Img, PLATFORM_LABEL, TOPIC_LABEL, Tile, short, type Item } from "@/components/ui";
+import { Avatar, ChannelCard, Cover, Empty, Img, MysteryTile, PLATFORM_LABEL, TOPIC_LABEL, Tile, short, type Item, type Locked } from "@/components/ui";
 import { Lock, Seal, Shield } from "@/components/icons";
 import { Reveal } from "@/components/reveal";
 import { ShareButton } from "@/components/share";
@@ -14,7 +14,7 @@ const savedRef = (curator: string) =>
 
 type Channel = {
   topic: string; total: number; fresh_count: number; slice_count: number; creation_count: number;
-  locked: { id: string; platform: string; section: string; thumbnail: string | null; teaser: string }[]; free: Item[];
+  locked: Locked[]; free: Item[];
 };
 type Data = {
   curator: { wallet: string; name: string; bio: string; proof_kind: number };
@@ -24,6 +24,10 @@ type Data = {
   batches: { batch_index: number; merkle_root: string; item_count: number; tx: string | null }[];
   /** The signed-in curator looking at their own page: nothing is locked. */
   owner?: boolean;
+  /** Signed in as this curator (true even while they preview the page as a visitor). */
+  is_owner?: boolean;
+  /** Profile picture from one of their verified socials. */
+  avatar: string | null;
 };
 
 function UnlockButton({ account, wallet, topic, price, referred, onItems }: {
@@ -79,6 +83,8 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
   const [topic, setTopic] = useState<string | null>(null);
   const [unlocked, setUnlocked] = useState<Record<string, Item[]>>({});
   const [ref, setRef] = useState<string | null>(null);
+  // The owner can preview their page exactly as a visitor sees it (fresh picks locked, as mystery cards).
+  const [asVisitor, setAsVisitor] = useState(false);
 
   // A share link (?ref=wallet) attributes this curator's unlocks to the sharer for 7 days (a cookie the unlock request
   // carries on its own). Declared before `load` so the cookie is in place when the page data arrives.
@@ -88,7 +94,7 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
   }, [wallet]);
 
   const load = useCallback(() => {
-    fetch(`/api/curators/${wallet}`).then((r) => r.json()).then((j) => {
+    fetch(`/api/curators/${wallet}${asVisitor ? "?as=visitor" : ""}`).then((r) => r.json()).then((j) => {
       if (j.error) return setErr(j.error);
       setData(j);
       setRef(savedRef(wallet));
@@ -98,16 +104,18 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
       setTopic((t) => t ?? first);
     });
     // Signing in or out changes what this page shows (the owner sees everything), so reload on it.
-  }, [wallet, signedInAs]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [wallet, signedInAs, asVisitor]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(load, [load]);
 
   if (err) return <Empty title="We couldn't find this person" body={err} />;
   if (!data) return <div className="h-[480px] animate-pulse rounded-[2.5rem] bg-white/40" />;
 
-  // Each tab only ever shows its own pictures: picks on "their slice", their posts on "their content".
+  // Each tab only ever shows its own pictures: picks on "their slice", their posts on "their content". Locked picks only
+  // ever appear as their blur, so a topic card can't give a fresh pick away.
   const imagesOf = (c: Channel, s: "slice" | "creation" = section) =>
-    [...c.free.filter((i) => i.section === s).map((i) => i.thumbnail), ...c.locked.filter((l) => l.section === s).map((l) => l.thumbnail)].filter(Boolean) as string[];
-  const allImages = [...data.channels.flatMap((c) => imagesOf(c, "creation")), ...data.channels.flatMap((c) => imagesOf(c, "slice"))];
+    [...c.free.filter((i) => i.section === s).map((i) => i.thumbnail), ...c.locked.filter((l) => l.section === s).map((l) => l.blur)].filter(Boolean) as string[];
+  const clearImages = (c: Channel) => c.free.map((i) => i.thumbnail).filter(Boolean) as string[];
+  const allImages = [...data.channels.flatMap(clearImages)];
   const channels = data.channels.filter((c) => (section === "slice" ? c.slice_count : c.creation_count) > 0);
   const ch = channels.find((c) => c.topic === topic) ?? channels[0];
   // Only the slice is ever locked (fresh picks); an unlock returns the whole slice for that topic.
@@ -127,7 +135,10 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
         <div className="relative grid gap-8 p-7 text-white sm:p-10 lg:grid-cols-[1fr_auto] lg:items-end">
           <div className="space-y-5 pt-24 sm:pt-32">
             <span className="chip-veil text-xs"><Shield className="h-3.5 w-3.5" /> {data.curator.proof_kind === 1 ? "Seeker verified human" : "World ID verified human"}</span>
-            <h1 className="display text-5xl leading-[0.95] sm:text-7xl">{data.curator.name}</h1>
+            <div className="flex items-center gap-4 sm:gap-5">
+              {data.avatar && <Avatar person={{ name: data.curator.name, avatar: data.avatar }} className="h-14 w-14 border-2 border-white/70 text-xl shadow-xl sm:h-20 sm:w-20" />}
+              <h1 className="display text-5xl leading-[0.95] sm:text-7xl">{data.curator.name}</h1>
+            </div>
             <p className="eyebrow text-white/70">{short(wallet)}</p>
             {data.curator.bio && <p className="max-w-lg text-white/85">{data.curator.bio}</p>}
             <div className="flex flex-wrap gap-2">
@@ -156,10 +167,14 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
         )}
       </section>
 
-      {data.owner ? (
-        <Reveal className="card text-center text-sm text-muted">
-          This is your page, so you see everything. Visitors see your picks from the last 7 days locked until they unlock them;
-          after that they&apos;re free. Your own posts are always free.
+      {data.is_owner ? (
+        <Reveal className="card flex flex-col items-center gap-3 text-center text-sm text-muted sm:flex-row sm:justify-between sm:text-left">
+          <p>
+            {data.owner
+              ? "This is your page, so you see everything. Visitors see your picks from the last 7 days as mystery cards until they unlock them; after that they're free. Your own posts are always free."
+              : "You're seeing your page the way a visitor does."}
+          </p>
+          <button className="btn-ghost shrink-0" onClick={() => setAsVisitor((v) => !v)}>{asVisitor ? "Back to your view" : "See it as a visitor"}</button>
         </Reveal>
       ) : account?.address === wallet ? (
         <Reveal className="card text-center text-sm text-muted">
@@ -205,8 +220,8 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
                 <div className="rise relative overflow-hidden rounded-[2.25rem] shadow-[0_24px_60px_rgba(40,55,50,0.15)]">
                   <div className="drift absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${Math.max(lockedHere.length, 1)}, 1fr)` }}>
                     {lockedHere.map((l) => (
-                      <div key={l.id} className="h-full bg-gradient-to-br from-[#b7c3be] to-[#6f7f79]">
-                        <Img src={l.thumbnail} className="h-full w-full object-cover blur-xl" />
+                      <div key={l.id} className="h-full overflow-hidden bg-gradient-to-br from-[#b7c3be] to-[#6f7f79]">
+                        <Img src={l.blur} className="h-full w-full object-cover" />
                       </div>
                     ))}
                   </div>
@@ -228,12 +243,14 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
                 </div>
               )}
 
-              {items.length > 0 ? (
+              {/* What an unlock opens, as mystery cards, then what's already free. */}
+              {(items.length > 0 || (!unlocked[ch.topic] && lockedHere.length > 0)) ? (
                 <div className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
-                  {items.map((i, n) => <Tile key={i.id} item={i} index={n} />)}
+                  {!unlocked[ch.topic] && lockedHere.map((l, n) => <MysteryTile key={l.id} item={l} index={n} />)}
+                  {items.map((i, n) => <Tile key={i.id} item={i} index={n + lockedHere.length} />)}
                 </div>
               ) : (
-                lockedHere.length === 0 && <p className="text-center text-sm text-muted">Nothing here yet.</p>
+                <p className="text-center text-sm text-muted">Nothing here yet.</p>
               )}
             </section>
           )}

@@ -69,11 +69,16 @@ const jpeg = (list?: string[]) => list?.find((u) => /\.jpe?g(\?|$)/i.test(u.spli
 
 const iso = (unix?: number) => (unix ? new Date(unix * 1000).toISOString() : undefined);
 
-/** A creator's own public posts — the "Creations" section. */
-export async function importCreations(platform: RawItem["platform"], handle: string): Promise<RawItem[]> {
+/**
+ * A creator's own public posts — the "Creations" section. `meta.avatar` is filled with the account's profile picture
+ * when the feed carries it (TikTok, X, Instagram), so syncing keeps it fresh without hosting any image.
+ */
+export async function importCreations(platform: RawItem["platform"], handle: string, meta: { avatar?: string } = {}): Promise<RawItem[]> {
   switch (platform) {
     case "tiktok": {
       const d = await alexandria("scrapecreators", "tiktok/user-videos", { handle });
+      const a = (d.aweme_list ?? []).map((v: any) => v.author).find((x: any) => x?.unique_id?.toLowerCase() === handle.toLowerCase());
+      meta.avatar = jpeg(a?.avatar_300x300?.url_list) ?? jpeg(a?.avatar_medium?.url_list) ?? jpeg(a?.avatar_thumb?.url_list);
       return (d.aweme_list ?? []).map((v: any) => ({
         platform, externalId: v.aweme_id, url: `https://www.tiktok.com/@${handle}/video/${v.aweme_id}`,
         author: handle, text: v.desc ?? "", thumbnail: jpeg(v.video?.cover?.url_list) ?? jpeg(v.video?.origin_cover?.url_list), postedAt: iso(v.create_time),
@@ -82,6 +87,10 @@ export async function importCreations(platform: RawItem["platform"], handle: str
     }
     case "x": {
       const d = await alexandria("scrapecreators", "x/user-posts", { handle });
+      const u = (d.tweets ?? []).map((t: any) => t.core?.user_results?.result)
+        .find((r: any) => (r?.legacy?.screen_name ?? r?.core?.screen_name)?.toLowerCase() === handle.toLowerCase());
+      const pic: string | undefined = u?.legacy?.profile_image_url_https ?? u?.avatar?.image_url;
+      meta.avatar = pic?.replace("_normal.", "_400x400.");
       return (d.tweets ?? []).map((t: any) => ({
         platform, externalId: t.rest_id, url: `https://x.com/${handle}/status/${t.rest_id}`, author: handle,
         text: t.legacy?.full_text ?? "", postedAt: t.legacy?.created_at ? new Date(t.legacy.created_at).toISOString() : undefined,
@@ -97,6 +106,7 @@ export async function importCreations(platform: RawItem["platform"], handle: str
     }
     case "instagram": {
       const d = await alexandria("scrapecreators", "instagram/user-posts", { handle });
+      meta.avatar = d.items?.[0]?.user?.profile_pic_url ?? d.items?.[0]?.owner?.profile_pic_url;
       return (d.items ?? []).map((p: any) => ({
         platform, externalId: p.code, url: `https://www.instagram.com/p/${p.code}/`, author: handle,
         text: p.caption?.text ?? "", thumbnail: p.image_versions2?.candidates?.[0]?.url, postedAt: iso(p.taken_at),

@@ -1,6 +1,8 @@
 import "server-only";
 import { db, type ItemRow } from "./db";
-import { TOPICS } from "./topics";
+import { TOPICS, type Topic } from "./topics";
+import { avatarsFor } from "./handles";
+import { passPrice } from "./pricing";
 
 export type Curator = { wallet: string; name: string; bio: string; price_usdc: number; free_after_days: number; proof_kind: number };
 
@@ -13,6 +15,15 @@ export const publicItem = (i: ItemRow) => ({
   id: i.id, section: i.section, platform: i.platform, url: i.url, author: i.author, title: i.title, summary: i.summary,
   note: i.note, thumbnail: i.thumbnail, topic: i.topic, deep_cut: i.deep_cut, views_at_import: i.views_at_import,
   posted_at: i.posted_at, imported_at: i.imported_at, sealed: i.batch_index !== null,
+});
+
+/**
+ * A locked pick, as anyone who hasn't paid sees it: where it's from and when it was picked. No title, author, note,
+ * URL or thumbnail URL (a YouTube thumbnail URL contains the video ID). The only image is the 24px blur.
+ */
+export const lockedItem = (i: ItemRow) => ({
+  id: i.id, platform: i.platform, section: i.section, topic: i.topic, picked_at: i.imported_at, deep_cut: i.deep_cut,
+  blur: `/api/blur/${i.id}`,
 });
 
 /**
@@ -40,9 +51,7 @@ export async function channelOverview(c: Curator, { owner = false }: { owner?: b
       fresh_count: fresh.length,
       slice_count: t.length - creations.length,
       creation_count: creations.length,
-      locked: fresh.slice(0, 6).map((i) => ({
-        id: i.id, platform: i.platform, section: i.section, thumbnail: i.thumbnail, teaser: (i.title ?? "").slice(0, 24) + "…",
-      })),
+      locked: fresh.slice(0, 12).map(lockedItem),
       free: [...freeSlice.slice(0, 30), ...creations.slice(0, 30)].map(publicItem),
     };
   }).filter((ch) => ch.total > 0);
@@ -54,4 +63,61 @@ export async function channelItems(wallet: string, topic: string) {
   const { data } = await db.from("items").select("*").eq("curator_wallet", wallet).eq("topic", topic).eq("section", "slice")
     .order("imported_at", { ascending: false }).limit(100);
   return ((data ?? []) as ItemRow[]).map(publicItem);
+}
+
+type Person = { wallet: string; name: string; avatar: string | null; price_usdc: number; free_after_days: number };
+
+/** Everyone's slice picks in one topic (newest first), with who picked each. Shared by the free view and the paid pass. */
+async function topicSlice(topic: Topic) {
+  const { data } = await db.from("items").select("*").eq("topic", topic).eq("section", "slice")
+    .order("imported_at", { ascending: false }).limit(400);
+  const items = (data ?? []) as ItemRow[];
+  const wallets = [...new Set(items.map((i) => i.curator_wallet))];
+  const [{ data: cs }, avatars] = await Promise.all([
+    wallets.length ? db.from("curators").select("wallet,name,price_usdc,free_after_days").in("wallet", wallets) : Promise.resolve({ data: [] }),
+    avatarsFor(wallets),
+  ]);
+  const people = new Map<string, Person>(
+    ((cs ?? []) as Omit<Person, "avatar">[]).map((c) => [c.wallet, { ...c, avatar: avatars.get(c.wallet) ?? null }]),
+  );
+  const known = items.filter((i) => people.has(i.curator_wallet));
+  const fresh = known.filter((i) => isLocked(i, people.get(i.curator_wallet)!.free_after_days));
+  const older = known.filter((i) => !fresh.includes(i));
+  return { people, fresh, older };
+}
+
+const who = (p: Person) => ({ wallet: p.wallet, name: p.name, avatar: p.avatar });
+
+/**
+ * Discover → a topic: this week's picks from every curator (as mystery cards), older picks free, the people behind
+ * them, and the topic pass that unlocks all the fresh ones at once.
+ */
+export async function topicOverview(topic: Topic) {
+  const { people, fresh, older } = await topicSlice(topic);
+  const byCurator = new Map<string, number>();
+  for (const i of fresh) byCurator.set(i.curator_wallet, (byCurator.get(i.curator_wallet) ?? 0) + 1);
+  const curators = [...people.values()].map((p) => ({
+    ...who(p), price_usdc: Number(p.price_usdc),
+    fresh: byCurator.get(p.wallet) ?? 0,
+    total: fresh.filter((i) => i.curator_wallet === p.wallet).length + older.filter((i) => i.curator_wallet === p.wallet).length,
+  })).sort((a, b) => b.fresh - a.fresh || b.total - a.total);
+  return {
+    topic,
+    fresh: fresh.slice(0, 48).map((i) => ({ ...lockedItem(i), curator: who(people.get(i.curator_wallet)!) })),
+    free: older.slice(0, 48).map((i) => ({ ...publicItem(i), curator: who(people.get(i.curator_wallet)!) })),
+    curators,
+    pass: { price_usdc: passPrice(byCurator.size), curators: byCurator.size, picks: fresh.length },
+  };
+}
+
+/** What a topic pass returns and who gets paid: every fresh pick in the topic, and how many each curator contributed. */
+export async function topicPassItems(topic: Topic) {
+  const { people, fresh } = await topicSlice(topic);
+  const picks = new Map<string, number>();
+  for (const i of fresh) picks.set(i.curator_wallet, (picks.get(i.curator_wallet) ?? 0) + 1);
+  return {
+    items: fresh.map((i) => ({ ...publicItem(i), curator: who(people.get(i.curator_wallet)!) })),
+    picks,
+    price: passPrice(picks.size),
+  };
 }

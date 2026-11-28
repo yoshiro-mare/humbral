@@ -7,7 +7,7 @@ import { route, bad } from "@/lib/http";
 import { requireWallet } from "@/lib/session";
 import { db } from "@/lib/db";
 import { lookupPost, platformOf } from "@/lib/firecrawl";
-import { hasCode, missMessage, profileHandle, readBio, saveCheck, type Platform } from "@/lib/handles";
+import { hasCode, missMessage, profileHandle, readProfile, saveCheck, type Platform } from "@/lib/handles";
 import { proofCode } from "@/lib/proof";
 
 export const maxDuration = 60;
@@ -37,9 +37,9 @@ export const POST = route(async (req: Request) => {
     const handle = profile.toLowerCase().slice(0, 32);
     const stop = await claimed(handle);
     if (stop) return stop;
-    const bio = await readBio(platform, profile).catch((e) => { console.error("readBio", e); return null; });
+    const { bio, avatar } = await readProfile(platform, profile).catch((e) => { console.error("readBio", e); return { bio: null, avatar: null }; });
     const verified = hasCode(bio, code);
-    await saveCheck(wallet, platform, handle, code, verified, bio);
+    await saveCheck(wallet, platform, handle, code, verified, bio, avatar);
     if (verified) return NextResponse.json({ platform, handle, verified: true });
     return NextResponse.json({ platform, handle, verified: false, pending: true, bio, message: missMessage(platform, handle, code, bio) });
   }

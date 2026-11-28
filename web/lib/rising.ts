@@ -3,7 +3,8 @@
 //   breakout  = views now ÷ the creator's own median views (creations)
 //   growth    = views now ÷ views when the curator picked it
 //   adoptions = other verified curators who added it to their slice
-// Respects the time-decay paywall: fresh picks come back as teasers with their x402 unlock URL, never the link itself.
+// Respects the time-decay paywall: fresh picks come back with only their signals and x402 unlock URLs (curator channel
+// or topic pass), never the link, title or author.
 import "server-only";
 import { db, type ItemRow } from "./db";
 import type { Topic } from "./topics";
@@ -20,7 +21,10 @@ export type RisingPick = {
   signals: { views: number | null; breakout_x: number | null; growth_x: number | null; adoptions: number };
   curator: { wallet: string; name: string };
   item?: { url: string; title: string | null; summary: string | null; note: string | null; thumbnail: string | null };
-  locked?: { teaser: string; unlock: { method: "GET"; url: string; price_usdc: number; protocol: "x402"; network: "solana-devnet" } };
+  locked?: {
+    unlock: { method: "GET"; url: string; price_usdc: number; protocol: "x402"; network: "solana-devnet" };
+    topic_pass: { method: "GET"; url: string; protocol: "x402"; network: "solana-devnet" };
+  };
 };
 
 async function candidates(topic: Topic | undefined, windowDays: number) {
@@ -65,14 +69,15 @@ export async function risingPicks({ topic, limit = 10, windowDays = 14 }: { topi
     const free = !isLocked(i, c.free_after_days); // only fresh slice picks are paid; creations are public
     best.set(i.url, {
       score: round(score)!,
-      topic: i.topic, platform: i.platform, section: i.section, author: i.author, posted_at: i.posted_at,
+      // A locked pick carries nothing searchable: no title, no author handle (handle + date would find it).
+      topic: i.topic, platform: i.platform, section: i.section, author: free ? i.author : null, posted_at: free ? i.posted_at : null,
       signals: { views: i.views_latest, breakout_x: round(breakout), growth_x: round(growth), adoptions },
       curator: { wallet: c.wallet, name: c.name },
       ...(free
         ? { item: { url: i.url, title: i.title, summary: i.summary, note: i.note, thumbnail: i.thumbnail } }
         : { locked: {
-            teaser: (i.title ?? "").slice(0, 24) + "…",
             unlock: { method: "GET" as const, url: `${base()}/api/channel/${c.wallet}/${i.topic}`, price_usdc: Number(c.price_usdc), protocol: "x402" as const, network: "solana-devnet" as const },
+            topic_pass: { method: "GET" as const, url: `${base()}/api/topic/${i.topic}`, protocol: "x402" as const, network: "solana-devnet" as const },
           } }),
     });
   }

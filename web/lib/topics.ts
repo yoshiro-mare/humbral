@@ -2,15 +2,21 @@
 import "server-only";
 import { GoogleGenAI, Type } from "@google/genai";
 
-export const TOPICS = ["comedy", "news", "technology", "ai", "personal_growth", "spirituality", "sports", "other"] as const;
+/** Display order ("other" last). */
+export const TOPICS = ["comedy", "news", "technology", "ai", "finance", "personal_growth", "spirituality", "sports", "other"] as const;
 export type Topic = (typeof TOPICS)[number];
 export const TOPIC_LABEL: Record<Topic, string> = {
-  comedy: "Comedy", news: "News", technology: "Technology", ai: "AI", personal_growth: "Personal growth",
+  comedy: "Comedy", news: "News", technology: "Technology", ai: "AI", finance: "Finance", personal_growth: "Personal growth",
   spirituality: "Spirituality", sports: "Sports", other: "Other",
 };
-export const topicBit = (t: Topic) => 1 << TOPICS.indexOf(t);
+/** On-chain topic bits (commit_batch's u16 mask). Append-only: sealed batches already use the first eight. */
+const BIT_ORDER: Topic[] = ["comedy", "news", "technology", "ai", "personal_growth", "spirituality", "sports", "other", "finance"];
+export const topicBit = (t: Topic) => 1 << BIT_ORDER.indexOf(t);
 
 const RULES: [Topic, RegExp][] = [
+  // Money first: "passive income", "dividend portfolio" etc. used to fall into technology or personal growth.
+  // Only unambiguous money phrases ("retire" alone also means a comedian quitting), so other hashtags still win.
+  ["finance", /#(finance|investing|stocks|dividends?|passiveincome|personalfinance|realestate|stockmarket)\b|\b(passive income|dividends?|investing|investments?|stock market|stock portfolio|my portfolio|personal finance|retirement (account|savings|plan)|real estate investing|etfs?|index funds?|interest rates?|financial freedom|ingresos pasivos|inversiones|finanzas personales)\b/i],
   ["ai", /\b(ai|a\.i\.|artificial intelligence|chatgpt|gpt-?\d|claude|gemini|llm|openai|anthropic|machine learning|agents?)\b/i],
   ["comedy", /#(comedy|funny|meme|humor|lol|prank|skit)|\b(comedy|hilarious|funny)\b/i],
   ["sports", /#(sports?|football|soccer|nba|nfl|fitness|gym|f1|tennis|ufc)|\b(football|soccer|nba|nfl|premier league|champions league|olympics|marathon)\b/i],
@@ -36,6 +42,7 @@ export async function classifyTexts(texts: string[]): Promise<{ topic: Topic; su
   try {
     const prompt =
       `Classify each numbered social post into exactly one topic from: ${TOPICS.join(", ")}. ` +
+      `Money, investing, income, markets and personal finance are "finance", not technology or personal_growth. ` +
       `Also write a neutral one-sentence summary (max 20 words). Return one result per post, same order.\n\n` +
       texts.map((t, i) => `${i}. ${t.replace(/\s+/g, " ").slice(0, 600)}`).join("\n");
     const res = await genai.models.generateContent({

@@ -1,16 +1,127 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Cover, Empty, Img, TOPICS, TOPIC_LABEL } from "@/components/ui";
-import { Arrow, Shield } from "@/components/icons";
+import type { UiWalletAccount } from "@wallet-standard/react";
+import { Avatar, Cover, Empty, Img, MysteryTile, PickedBy, TOPICS, TOPIC_LABEL, Tile, type Item, type Locked, type Person } from "@/components/ui";
+import { Arrow, Lock, Shield } from "@/components/icons";
 import { Reveal } from "@/components/reveal";
 import { NoiseFlood } from "@/components/noise-flood";
+import { usePaidFetch, useWallet } from "@/components/wallet";
+import { creatorPct, isWalletLike, PASS_CAP, PASS_PER_CURATOR, REF_DAYS, REFERRER_PCT, refCookie } from "@/lib/pricing";
 
 type Row = {
   wallet: string; name: string; signalScore: number; unlocks: number; agentCalls: number; adoptions: number;
-  earnedUsdc: number; itemCount: number; proofKind: number; covers: string[];
+  earnedUsdc: number; itemCount: number; proofKind: number; covers: string[]; avatar: string | null;
   profile: { bio: string; price_usdc: number } | null; topics: Record<string, number>;
 };
+
+type Picked = Item & { curator: Person };
+type TopicData = {
+  topic: string; fresh: Locked[]; free: Picked[];
+  curators: (Person & { fresh: number; total: number; price_usdc: number })[];
+  pass: { price_usdc: number; curators: number; picks: number };
+};
+
+/** Topic passes are attributed to a share link per topic (cookie set when Discover opens with ?topic=&ref=). */
+const topicRefKey = (t: string) => refCookie(`topic_${t}`);
+const hasCookie = (name: string) => typeof document !== "undefined" && document.cookie.split("; ").some((c) => c.startsWith(`${name}=`));
+
+function PassButton({ account, topic, price, referred, onItems }: {
+  account: UiWalletAccount; topic: string; price: number; referred: boolean; onItems: (i: Picked[]) => void;
+}) {
+  const paidFetch = usePaidFetch(account);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <div className="flex flex-col items-center gap-2">
+      <button className="btn-light px-7 py-3 text-[15px]" disabled={busy} onClick={async () => {
+        setBusy(true); setErr(null);
+        try {
+          const r = await paidFetch(`/api/topic/${topic}`, { headers: { "x-humbral-client": "web", "x-humbral-buyer": account.address } });
+          const j = await r.json();
+          if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
+          onItems(j.items);
+        } catch (e) {
+          setErr(e instanceof Error ? e.message : String(e));
+        } finally {
+          setBusy(false);
+        }
+      }}>
+        <Lock className="h-4 w-4" /> {busy ? "Confirm in your wallet…" : `Unlock all for $${price.toFixed(2)}`}
+      </button>
+      <PassNote referred={referred} />
+      {err && <p className="rounded-full bg-white/85 px-3 py-1 text-xs text-rose">{err}</p>}
+    </div>
+  );
+}
+
+const PassNote = ({ referred }: { referred: boolean }) => (
+  <p className="max-w-md text-xs text-white/75">
+    Paid in USDC on Solana · {creatorPct(referred)}% is shared by the people who picked them, by how many each one picked
+    {referred ? ` · ${REFERRER_PCT}% to whoever shared this` : ""}
+  </p>
+);
+
+/** Discover → one topic: everyone's picks in it, not just one person's. */
+function TopicView({ topic }: { topic: string }) {
+  const { account } = useWallet();
+  const [data, setData] = useState<TopicData | null>(null);
+  const [unlocked, setUnlocked] = useState<Picked[] | null>(null);
+  const referred = hasCookie(topicRefKey(topic));
+
+  useEffect(() => {
+    let live = true;
+    fetch(`/api/topics/${topic}`).then((r) => r.json()).then((j) => live && !j.error && setData(j));
+    return () => { live = false; };
+  }, [topic]);
+
+  if (!data) return <div className="h-72 animate-pulse rounded-[2.25rem] bg-white/40" />;
+  const { pass } = data;
+  const people = data.curators.filter((c) => c.fresh > 0);
+  return (
+    <div className="space-y-8">
+      {!unlocked && pass.picks > 0 && (
+        <div className="rise relative overflow-hidden rounded-[2.25rem] shadow-[0_24px_60px_rgba(40,55,50,0.15)]">
+          <div className="drift absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${Math.min(data.fresh.length, 6)}, 1fr)` }}>
+            {data.fresh.slice(0, 6).map((l) => <div key={l.id} className="h-full overflow-hidden"><Img src={l.blur} className="h-full w-full object-cover" /></div>)}
+          </div>
+          <div className="absolute inset-0 bg-[#5f736e]/55 backdrop-blur-md" />
+          <div className="relative flex flex-col items-center gap-4 px-6 py-12 text-center text-white">
+            <p className="eyebrow text-white/80">{TOPIC_LABEL[topic]} pass · fresh this week</p>
+            <p className="display text-3xl sm:text-4xl">
+              {pass.picks} pick{pass.picks === 1 ? "" : "s"} from {pass.curators} verified human{pass.curators === 1 ? "" : "s"}
+            </p>
+            <div className="flex -space-x-2">
+              {people.slice(0, 8).map((p) => <Avatar key={p.wallet} person={p} className="h-9 w-9 border-2 border-white/70 text-sm" />)}
+            </div>
+            <p className="max-w-md text-sm text-white/80">
+              Everything people you can trust found in {TOPIC_LABEL[topic].toLowerCase()} this week, in one unlock.
+              ${PASS_PER_CURATOR.toFixed(2)} per person included, never more than ${PASS_CAP.toFixed(2)}.
+            </p>
+            {account
+              ? <PassButton account={account} topic={topic} price={pass.price_usdc} referred={referred} onItems={setUnlocked} />
+              : <div className="flex flex-col items-center gap-2">
+                  <p className="btn-veil">Connect a wallet to unlock all for ${pass.price_usdc.toFixed(2)}</p>
+                  <PassNote referred={referred} />
+                </div>}
+          </div>
+        </div>
+      )}
+
+      {(unlocked?.length || data.fresh.length || data.free.length) ? (
+        <div className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
+          {unlocked
+            ? unlocked.map((i, n) => <Tile key={i.id} item={i} index={n} action={<PickedBy person={i.curator} />} />)
+            : data.fresh.map((l, n) => <MysteryTile key={l.id} item={l} index={n} />)}
+          {data.free.map((i, n) => <Tile key={i.id} item={i} index={n + data.fresh.length} action={<PickedBy person={i.curator} />} />)}
+        </div>
+      ) : (
+        <Empty title={`No picks in ${TOPIC_LABEL[topic]} yet`} body="Be the first verified human to share what's worth watching here."
+          action={<Link href="/me" className="btn">Share your slice</Link>} />
+      )}
+    </div>
+  );
+}
 
 function Hero({ images }: { images: string[] }) {
   return (
@@ -114,7 +225,10 @@ function PersonCard({ r, rank }: { r: Row; rank: number }) {
         <span className="chip-veil absolute left-4 top-4"><Shield className="h-3.5 w-3.5" /> {r.proofKind === 1 ? "Seeker" : "World ID"}</span>
         <span className="chip-veil absolute right-4 top-4">#{rank}</span>
         <div className="absolute inset-x-0 bottom-0 p-5 text-white">
-          <p className="display text-3xl leading-none">{r.name}</p>
+          <div className="flex items-center gap-3">
+            {r.avatar && <Avatar person={r} className="h-10 w-10 border-2 border-white/70 text-base" />}
+            <p className="display text-3xl leading-none">{r.name}</p>
+          </div>
           <p className="mt-2 text-[10px] uppercase tracking-[0.35em] text-white/75">{r.itemCount} picks · signal {r.signalScore}</p>
         </div>
       </div>
@@ -137,6 +251,16 @@ export default function Discover() {
   const [err, setErr] = useState<string | null>(null);
   const [heroImgs, setHeroImgs] = useState<string[]>([]);
 
+  // A shared topic link (/?topic=comedy&ref=wallet) opens that topic and credits the sharer for 7 days.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const t = q.get("topic"), r = q.get("ref");
+    if (!t || !(TOPICS as readonly string[]).includes(t)) return;
+    if (isWalletLike(r)) document.cookie = `${topicRefKey(t)}=${r}; Max-Age=${REF_DAYS * 86_400}; Path=/; SameSite=Lax`;
+    setTopic(t); // eslint-disable-line react-hooks/set-state-in-effect
+    document.getElementById("people")?.scrollIntoView();
+  }, []);
+
   useEffect(() => {
     let live = true;
     fetch(`/api/curators${topic ? `?topic=${topic}` : ""}`)
@@ -158,8 +282,13 @@ export default function Discover() {
 
       <section id="people" className="scroll-mt-24 space-y-6">
         <Reveal>
-          <p className="eyebrow">people</p>
-          <h2 className="display mt-2 text-3xl sm:text-4xl">Whose internet today?</h2>
+          <p className="eyebrow">{topic ? "topic" : "people"}</p>
+          <h2 className="display mt-2 text-3xl sm:text-4xl">{topic ? `${TOPIC_LABEL[topic]}, as people see it` : "Whose internet today?"}</h2>
+          <p className="mt-2 max-w-xl text-sm text-muted">
+            {topic
+              ? `This week's picks from every verified human in ${TOPIC_LABEL[topic].toLowerCase()}, then the people behind them.`
+              : "Follow one person across everything they pick, or choose a topic to see what everyone found in it."}
+          </p>
         </Reveal>
         <Reveal delay={80} className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 py-1">
           <button onClick={() => { setRows(null); setTopic(null); }} className={`chip shrink-0 px-4 py-2 text-sm ${!topic ? "chip-on" : ""}`}>Everything</button>
@@ -170,13 +299,16 @@ export default function Discover() {
           ))}
         </Reveal>
 
+        {topic && <TopicView key={topic} topic={topic} />}
+        {topic && rows && rows.length > 0 && <p className="eyebrow pt-6">people in {TOPIC_LABEL[topic].toLowerCase()}</p>}
+
         {err && <p className="text-sm text-rose">{err}</p>}
         {!rows && !err && (
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {[0, 1, 2].map((i) => <div key={i} className="aspect-[4/3.6] animate-pulse rounded-[2rem] bg-white/40" />)}
           </div>
         )}
-        {rows && rows.length === 0 && (
+        {rows && rows.length === 0 && !topic && (
           <Empty
             title={topic ? `No one in ${TOPIC_LABEL[topic]} yet` : "The first slices are being shared"}
             body="Be one of the first verified humans on Humbral. It takes two minutes and costs nothing."
@@ -204,7 +336,9 @@ export default function Discover() {
             {rows.slice(0, 6).map((r, i) => (
               <Link key={r.wallet} href={`/c/${r.wallet}`} className="flex items-center gap-4 rounded-2xl px-4 py-3 transition duration-300 hover:bg-white/60">
                 <span className="w-5 text-sm text-faint">{i + 1}</span>
-                <Cover images={r.covers.slice(0, 1)} name={r.name} veil={false} className="h-10 w-10 shrink-0 rounded-full" />
+                {r.avatar
+                  ? <Avatar person={r} className="h-10 w-10 text-sm" />
+                  : <Cover images={r.covers.slice(0, 1)} name={r.name} veil={false} className="h-10 w-10 shrink-0 rounded-full" />}
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{r.name}</p>
                   <p className="text-xs text-muted">{r.unlocks} unlocks · {r.agentCalls} by agents · ${r.earnedUsdc.toFixed(2)}</p>

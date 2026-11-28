@@ -1,9 +1,9 @@
 // Shared display pieces: image-first tiles, people covers built from their own content, stacked topic cards.
 import { Lock, Seal } from "./icons";
 
-export const TOPICS = ["comedy", "news", "technology", "ai", "personal_growth", "spirituality", "sports", "other"] as const;
+export const TOPICS = ["comedy", "news", "technology", "ai", "finance", "personal_growth", "spirituality", "sports", "other"] as const;
 export const TOPIC_LABEL: Record<string, string> = {
-  comedy: "Comedy", news: "News", technology: "Technology", ai: "AI", personal_growth: "Personal growth",
+  comedy: "Comedy", news: "News", technology: "Technology", ai: "AI", finance: "Finance", personal_growth: "Personal growth",
   spirituality: "Spirituality", sports: "Sports", other: "Other",
 };
 /** Misty tone per topic, used behind images and when there is no image. */
@@ -12,6 +12,7 @@ export const TOPIC_TONE: Record<string, string> = {
   news: "from-[#a9b3bb] to-[#5f6a72]",
   technology: "from-[#a6bab3] to-[#5b6f69]",
   ai: "from-[#b4b1c4] to-[#67647a]",
+  finance: "from-[#b9c2a8] to-[#5e6b55]",
   personal_growth: "from-[#b6c39f] to-[#66754f]",
   spirituality: "from-[#c9bdb2] to-[#7b6f66]",
   sports: "from-[#c7aa95] to-[#7b5f4e]",
@@ -32,9 +33,70 @@ export const spaced = (s: string) => s;
 /* eslint-disable @next/next/no-img-element */
 export function Img({ src, className = "" }: { src?: string | null; className?: string }) {
   if (!src) return null;
-  return <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" className={className}
+  // A locked pick's only image is a 24px render (/api/blur): always shown as a soft blur, never sharp.
+  const mystery = src.startsWith("/api/blur/") ? " scale-125 blur-xl saturate-[1.15]" : "";
+  return <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" className={className + mystery}
     onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />;
 }
+
+export function ago(iso: string) {
+  const s = Math.max(1, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 3600) return `${Math.round(s / 60) || 1}m ago`;
+  if (s < 86_400) return `${Math.round(s / 3600)}h ago`;
+  return `${Math.round(s / 86_400)}d ago`;
+}
+
+export type Person = { wallet: string; name: string; avatar: string | null };
+
+/** A curator's face: their verified social's profile picture, or their initial on sage. */
+export function Avatar({ person, className = "h-7 w-7" }: { person: Pick<Person, "name" | "avatar">; className?: string }) {
+  return (
+    <span className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#b7c3be] to-[#6f7f79] text-[0.7em] font-medium text-white ${className}`}>
+      <span aria-hidden>{person.name.slice(0, 1).toUpperCase()}</span>
+      {person.avatar && <Img src={person.avatar} className="absolute inset-0 h-full w-full object-cover" />}
+    </span>
+  );
+}
+
+export type Locked = { id: string; platform: string; section: string; topic: string; picked_at: string; deep_cut: boolean; blur: string; curator?: Person };
+
+/**
+ * A fresh pick before it's paid for: mood, not content. Its colors (from a 24px blur), where it lives and when it was
+ * picked, and by whom. No title, author or image that could be searched for.
+ */
+export function MysteryTile({ item, index = 0 }: { item: Locked; index?: number }) {
+  return (
+    <div className="rise overflow-hidden rounded-[1.75rem] shadow-[0_18px_50px_rgba(40,55,50,0.12)]" style={{ animationDelay: `${Math.min(index, 12) * 70}ms` }}>
+      <div className={`relative aspect-[4/5] overflow-hidden bg-gradient-to-br ${TOPIC_TONE[item.topic] ?? TOPIC_TONE.other}`}>
+        <Img src={item.blur} className="absolute inset-0 h-full w-full object-cover opacity-90" />
+        <div className="absolute inset-0 bg-[#4b5c57]/25 backdrop-blur-sm" />
+        <div className="breathe absolute inset-0 bg-[radial-gradient(60%_45%_at_50%_42%,rgba(255,255,255,0.35),transparent_70%)]" />
+        <div className="absolute left-3 top-3 flex gap-1.5">
+          <span className="chip-veil">{PLATFORM_LABEL[item.platform] ?? item.platform}</span>
+          {item.deep_cut && <span className="chip-veil">Deep cut</span>}
+        </div>
+        <span className="absolute inset-0 m-auto flex h-12 w-12 items-center justify-center rounded-full border border-white/50 bg-white/20 text-white backdrop-blur-md">
+          <Lock className="h-5 w-5" />
+        </span>
+        <div className="absolute inset-x-0 bottom-0 space-y-2 p-4 text-white">
+          <p className="text-[11px] uppercase tracking-[0.3em] text-white/75">Picked {ago(item.picked_at)}</p>
+          {item.curator && (
+            <a href={`/c/${item.curator.wallet}`} className="flex items-center gap-2 text-sm font-medium hover:underline">
+              <Avatar person={item.curator} className="h-6 w-6 text-xs" /> {item.curator.name}
+            </a>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Who picked a free item, under its tile (cross-curator views). */
+export const PickedBy = ({ person }: { person: Person }) => (
+  <a href={`/c/${person.wallet}`} className="flex items-center gap-2 text-xs text-muted hover:text-fg">
+    <Avatar person={person} className="h-5 w-5 text-[10px]" /> Picked by <span className="font-medium text-fg/85">{person.name}</span>
+  </a>
+);
 
 /** Soft sage veil that keeps white text readable on any photo. */
 export const Veil = ({ strong = false }: { strong?: boolean }) => (
