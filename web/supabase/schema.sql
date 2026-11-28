@@ -1,0 +1,93 @@
+-- Humbral schema. Paste into Supabase → SQL Editor → Run.
+create table if not exists curators (
+  wallet        text primary key,
+  name          text not null,
+  bio           text default '',
+  proof_kind    smallint not null,            -- 0 World ID, 1 Seeker Genesis Token
+  human_id      text not null unique,         -- nullifier or SGT mint (hex)
+  share_token   text not null unique default encode(gen_random_bytes(16), 'hex'),
+  price_usdc    numeric not null default 0.05, -- price per fresh-channel unlock
+  free_after_days int not null default 7,      -- time-decay paywall
+  created_at    timestamptz not null default now()
+);
+
+create table if not exists handles (
+  curator_wallet text not null references curators(wallet) on delete cascade,
+  platform      text not null,
+  handle        text not null,
+  verify_code   text,
+  verified      boolean not null default false,
+  tx            text,
+  primary key (platform, handle)
+);
+
+create table if not exists items (
+  id            uuid primary key default gen_random_uuid(),
+  curator_wallet text not null references curators(wallet) on delete cascade,
+  section       text not null check (section in ('slice','creation')),
+  platform      text not null,
+  external_id   text,
+  url           text not null,
+  author        text,
+  title         text,
+  summary       text,
+  note          text,
+  thumbnail     text,
+  topic         text not null,
+  views_at_import bigint,
+  author_median_views bigint,
+  views_latest  bigint,
+  deep_cut      boolean not null default false,
+  posted_at     timestamptz,
+  imported_at   timestamptz not null default now(),
+  batch_index   int,
+  item_hash     text,
+  unique (curator_wallet, url)
+);
+create index if not exists items_channel on items (curator_wallet, topic, imported_at desc);
+
+create table if not exists batches (
+  curator_wallet text not null references curators(wallet) on delete cascade,
+  batch_index   int not null,
+  merkle_root   text not null,
+  item_count    int not null,
+  tx            text,
+  created_at    timestamptz not null default now(),
+  primary key (curator_wallet, batch_index)
+);
+
+create table if not exists unlocks (
+  id            uuid primary key default gen_random_uuid(),
+  curator_wallet text not null references curators(wallet) on delete cascade,
+  topic         text not null,
+  buyer         text,
+  kind          text not null check (kind in ('human','agent')),
+  amount_usdc   numeric not null,
+  payment_tx    text,
+  created_at    timestamptz not null default now()
+);
+
+create table if not exists adoptions (
+  item_id       uuid not null references items(id) on delete cascade,
+  by_wallet     text not null references curators(wallet) on delete cascade,
+  created_at    timestamptz not null default now(),
+  primary key (item_id, by_wallet)
+);
+
+-- Server uses the secret key; lock tables from the public anon role.
+alter table curators enable row level security;
+alter table handles  enable row level security;
+alter table items    enable row level security;
+alter table batches  enable row level security;
+alter table unlocks  enable row level security;
+alter table adoptions enable row level security;
+
+-- Let the server (secret key = service_role) read/write these tables.
+grant usage on schema public to service_role;
+grant all on all tables in schema public to service_role;
+alter default privileges in schema public grant all on tables to service_role;
+
+-- 2026-11 freshness: Alexandria re-sync + view refresh (lib/sync.ts). Safe to re-run.
+alter table handles add column if not exists synced_at timestamptz;
+alter table items   add column if not exists views_checked_at timestamptz;
+create index if not exists items_rising on items (imported_at desc) where views_latest is not null;

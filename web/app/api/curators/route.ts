@@ -1,0 +1,30 @@
+// Public leaderboard: on-chain signal scores joined with profile data. ?topic= filters to curators with that channel.
+import { NextResponse } from "next/server";
+import { route } from "@/lib/http";
+import { db } from "@/lib/db";
+import { fetchAllCurators, serialize } from "@/lib/curators";
+
+export const GET = route(async (req: Request) => {
+  const topic = new URL(req.url).searchParams.get("topic");
+  const [chain, { data: rows }, { data: items }] = await Promise.all([
+    fetchAllCurators(),
+    db.from("curators").select("wallet,name,bio,price_usdc,proof_kind"),
+    db.from("items").select("curator_wallet,topic,thumbnail,imported_at").order("imported_at", { ascending: false }).limit(2000),
+  ]);
+  const counts = new Map<string, Record<string, number>>();
+  const covers = new Map<string, string[]>();
+  for (const i of items ?? []) {
+    const m = counts.get(i.curator_wallet) ?? {};
+    m[i.topic] = (m[i.topic] ?? 0) + 1;
+    counts.set(i.curator_wallet, m);
+    const c = covers.get(i.curator_wallet) ?? [];
+    if (i.thumbnail && !i.thumbnail.includes(".heic") && c.length < 4 && (!topic || i.topic === topic)) c.push(i.thumbnail);
+    covers.set(i.curator_wallet, c);
+  }
+  const byWallet = new Map((rows ?? []).map((r) => [r.wallet, r]));
+  const list = chain
+    .map((c) => ({ ...serialize(c), name: byWallet.get(c.wallet)?.name ?? c.name, profile: byWallet.get(c.wallet) ?? null, topics: counts.get(c.wallet) ?? {}, covers: covers.get(c.wallet) ?? [] }))
+    .filter((c) => c.profile && (!topic || (c.topics[topic] ?? 0) > 0))
+    .sort((a, b) => b.signalScore - a.signalScore);
+  return NextResponse.json({ curators: list });
+});

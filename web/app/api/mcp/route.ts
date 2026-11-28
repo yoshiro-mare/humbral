@@ -1,0 +1,110 @@
+// Humbral MCP server: agents discover verified human curators and their topic channels.
+// Discovery + previews are free; full fresh channels are paid per call with x402 (USDC, Solana) at the returned URL.
+import { createMcpHandler } from "mcp-handler";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { channelOverview, getCurator } from "@/lib/channels";
+import { TOPICS } from "@/lib/topics";
+import { risingCreators, risingPicks } from "@/lib/rising";
+
+const base = () => process.env.NEXT_PUBLIC_APP_URL ?? "https://humbral.vercel.app";
+const text = (v: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }] });
+
+const handler = createMcpHandler((server) => {
+  server.registerTool(
+    "list_curators",
+    {
+      title: "List verified human curators",
+      description:
+        "Humbral curators are verified humans (World ID or Seeker Genesis Token) who share their slice of the internet " +
+        `and their own creations, sorted into topic channels: ${TOPICS.join(", ")}. Optionally filter by topic.`,
+      inputSchema: z.object({ topic: z.enum(TOPICS).optional() }),
+    },
+    async ({ topic }) => {
+      let q = db.from("items").select("curator_wallet,topic");
+      if (topic) q = q.eq("topic", topic);
+      const [{ data: items }, { data: curators }] = await Promise.all([q, db.from("curators").select("wallet,name,bio,price_usdc,proof_kind")]);
+      const n = new Map<string, number>();
+      for (const i of items ?? []) n.set(i.curator_wallet, (n.get(i.curator_wallet) ?? 0) + 1);
+      return text(
+        (curators ?? [])
+          .filter((c) => n.has(c.wallet))
+          .map((c) => ({ ...c, verified_by: c.proof_kind === 1 ? "seeker_genesis_token" : "world_id", items: n.get(c.wallet) })),
+      );
+    },
+  );
+
+  server.registerTool(
+    "preview_channels",
+    {
+      title: "Preview a curator's channels",
+      description: "Free: topic channels for one curator, older (free) picks, counts of fresh locked picks, and the x402 URL + price to unlock each.",
+      inputSchema: z.object({ wallet: z.string() }),
+    },
+    async ({ wallet }) => {
+      const c = await getCurator(wallet);
+      if (!c) return text({ error: "curator not found" });
+      const o = await channelOverview(c);
+      return text({
+        curator: { wallet: c.wallet, name: c.name, bio: c.bio },
+        channels: o.channels.map((ch) => ({
+          topic: ch.topic, total: ch.total, fresh_locked: ch.fresh_count, free_items: ch.free,
+          unlock: { method: "GET", url: `${base()}/api/channel/${wallet}/${ch.topic}`, price_usdc: o.price_usdc, protocol: "x402", network: "solana-devnet" },
+        })),
+      });
+    },
+  );
+
+  server.registerTool(
+    "search_picks",
+    {
+      title: "Search curated picks",
+      description: "Free: search titles/summaries across all curators' free (older) picks. Returns item + curator; fresh picks are behind each channel's x402 URL.",
+      inputSchema: z.object({ query: z.string().min(2), topic: z.enum(TOPICS).optional() }),
+    },
+    async ({ query, topic }) => {
+      const cutoff = new Date(Date.now() - 7 * 86_400_000).toISOString();
+      let q = db.from("items").select("url,title,summary,topic,platform,curator_wallet,imported_at")
+        .lt("imported_at", cutoff).or(`title.ilike.%${query.replace(/[%,()]/g, "")}%,summary.ilike.%${query.replace(/[%,()]/g, "")}%`).limit(25);
+      if (topic) q = q.eq("topic", topic);
+      const { data } = await q;
+      return text(data ?? []);
+    },
+  );
+
+  server.registerTool(
+    "rising_picks",
+    {
+      title: "Rising picks",
+      description:
+        "Free: what verified human curators picked that is now taking off, ranked. Signals per pick: breakout_x (views vs the " +
+        "creator's own median), growth_x (views now vs when the curator picked it), adoptions (other verified curators who also " +
+        "picked it). View counts are re-read from TikTok/X/Instagram/YouTube daily. Older picks include the link; fresh ones are " +
+        "teasers with the x402 URL + price to unlock that curator's channel.",
+      inputSchema: z.object({
+        topic: z.enum(TOPICS).optional(),
+        limit: z.number().int().min(1).max(50).optional(),
+        window_days: z.number().int().min(1).max(90).optional().describe("Only picks added in the last N days (default 14)."),
+      }),
+    },
+    async ({ topic, limit, window_days }) => text(await risingPicks({ topic, limit, windowDays: window_days })),
+  );
+
+  server.registerTool(
+    "rising_creators",
+    {
+      title: "Rising creators in a niche",
+      description:
+        "Free: creators (platform + handle) whose posts are outperforming and being picked by several independent verified " +
+        "humans. Use it to find who is breaking out in a topic before the algorithms catch up.",
+      inputSchema: z.object({
+        topic: z.enum(TOPICS).optional(),
+        limit: z.number().int().min(1).max(50).optional(),
+        window_days: z.number().int().min(1).max(90).optional().describe("Look back N days (default 30)."),
+      }),
+    },
+    async ({ topic, limit, window_days }) => text(await risingCreators({ topic, limit, windowDays: window_days })),
+  );
+});
+
+export { handler as GET, handler as POST, handler as DELETE };

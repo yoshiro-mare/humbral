@@ -1,0 +1,22 @@
+skip_local_validator = true
+
+[toolchain]
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.devnet]
+humbral = "H2gnbYgQnEfvuUcVZez3rpbe496XxHcWa14iXEg5fgLL"
+
+[programs.localnet]
+humbral = "H2gnbYgQnEfvuUcVZez3rpbe496XxHcWa14iXEg5fgLL"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "cargo test"
+
+[hooks]
