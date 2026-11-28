@@ -1,6 +1,7 @@
 "use client";
-// Share a curator or one of their slices. The link carries the sharer's wallet (?ref=): anyone who unlocks through
-// it within 7 days sends the sharer 10% of the price, paid in the same split transaction as the curator.
+// Share a curator, one of their slices, or a whole topic across curators (no `curator`). The link carries the
+// sharer's wallet (?ref=): anyone who unlocks through it within 7 days sends the sharer 10% of the price, paid in the
+// same split transaction as the curators.
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Link as LinkIcon, Share } from "./icons";
@@ -11,9 +12,15 @@ const TEXTS = {
   a: (name: string, topic?: string) => `A verified human's portion of the internet.\n${name}${topic ? ` · ${topic}` : ""}`,
   b: (name: string) => `See the exact portion of the internet ${name} is watching right now.\nVerified human signal on Humbral`,
 } as const;
+/** The same two voices, for a topic across every curator. */
+const TOPIC_TEXTS = {
+  a: (topic: string) => `Verified humans' portion of the internet.\n${topic}, picked by real people`,
+  b: (topic: string) => `See exactly what verified humans in ${topic.toLowerCase()} are watching right now.\nVerified human signal on Humbral`,
+} as const;
 
 export function ShareButton({ curator, name, topic, topicLabel, onPhoto = false }: {
-  curator: string; name: string; topic?: string; topicLabel?: string; onPhoto?: boolean;
+  /** Omit to share a whole topic (Discover → a topic); then `name` is the topic's label. */
+  curator?: string; name: string; topic?: string; topicLabel?: string; onPhoto?: boolean;
 }) {
   const { account } = useWallet();
   const [open, setOpen] = useState(false);
@@ -39,10 +46,13 @@ export function ShareButton({ curator, name, topic, topicLabel, onPhoto = false 
     const qs = new URLSearchParams();
     if (topic) qs.set("topic", topic);
     if (ref) qs.set("ref", ref);
-    return `${window.location.origin}/c/${curator}${qs.size ? `?${qs}` : ""}`;
+    return `${window.location.origin}${curator ? `/c/${curator}` : "/"}${qs.size ? `?${qs}` : ""}`;
   };
-  const text = which === "a" ? TEXTS.a(name, topicLabel) : TEXTS.b(name);
-  const card = `/api/share/card?wallet=${curator}${topic ? `&topic=${topic}` : ""}`;
+  const texts = curator
+    ? { a: TEXTS.a(name, topicLabel), b: TEXTS.b(name) }
+    : { a: TOPIC_TEXTS.a(name), b: TOPIC_TEXTS.b(name) };
+  const text = texts[which];
+  const card = curator ? `/api/share/card?wallet=${curator}${topic ? `&topic=${topic}` : ""}` : `/api/share/card?topic=${topic}`;
   const fileName = `humbral-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}${topic ? `-${topic}` : ""}.png`;
 
   const copy = async () => {
@@ -94,7 +104,7 @@ export function ShareButton({ curator, name, topic, topicLabel, onPhoto = false 
             {(["a", "b"] as const).map((k) => (
               <button key={k} onClick={() => setWhich(k)}
                 className={`block w-full whitespace-pre-line rounded-2xl border px-3.5 py-2.5 text-left text-xs leading-relaxed transition ${which === k ? "border-ink/40 bg-white/80 text-fg" : "border-white/70 bg-white/40 text-muted hover:bg-white/60"}`}>
-                {k === "a" ? TEXTS.a(name, topicLabel) : TEXTS.b(name)}
+                {texts[k]}
               </button>
             ))}
             <button className="btn-ghost w-full" onClick={postOnX}>Post on X</button>
