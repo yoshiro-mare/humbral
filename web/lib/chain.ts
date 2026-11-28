@@ -48,8 +48,8 @@ export async function buildUserTx(_wallet: Address, instructions: Instruction[])
   return getBase64EncodedWireTransaction(tx);
 }
 
-/** Send a tx paid and signed by the attestor alone (e.g. record_signal). */
-export async function sendAttestorTx(instructions: Instruction[], signer: KeyPairSigner) {
+/** Sign a tx paid and signed by the attestor alone. The signature is known before sending, so callers can save it first. */
+export async function signAttestorTx(instructions: Instruction[], signer: KeyPairSigner) {
   const { value: blockhash } = await rpc.getLatestBlockhash().send();
   const msg = pipe(
     createTransactionMessage({ version: 0 }),
@@ -58,6 +58,16 @@ export async function sendAttestorTx(instructions: Instruction[], signer: KeyPai
     (m) => appendTransactionMessageInstructions(instructions, m),
   );
   const tx = await signTransactionMessageWithSigners(msg);
+  return { tx, signature: getSignatureFromTransaction(tx) };
+}
+
+export async function sendSignedTx(tx: Awaited<ReturnType<typeof signAttestorTx>>["tx"]) {
   await sendAndConfirmTransactionFactory({ rpc, rpcSubscriptions: rpcSubs })(tx as never, { commitment: "confirmed" });
-  return getSignatureFromTransaction(tx);
+}
+
+/** Send a tx paid and signed by the attestor alone (e.g. record_signal). */
+export async function sendAttestorTx(instructions: Instruction[], signer: KeyPairSigner) {
+  const { tx, signature } = await signAttestorTx(instructions, signer);
+  await sendSignedTx(tx);
+  return signature;
 }

@@ -1,13 +1,14 @@
-// PAID: a curator's full topic channel. x402 → USDC on Solana devnet, paid directly to the curator's wallet.
+// PAID: a curator's full fresh topic channel, for humans (the page) and agents (JSON) alike. x402 → USDC on Solana
+// devnet, paid into Humbral's settlement wallet; once the payment settles, one Solana tx splits it: creator 90%
+// (80% + 10% to whoever shared the link) and platform 10% (lib/payouts.ts).
 import { NextRequest, NextResponse, after } from "next/server";
 import { withX402 } from "@x402/next";
-import { address } from "@solana/kit";
+import { decodePaymentResponseHeader } from "@x402/core/http";
 import { x402, NETWORK } from "@/lib/x402";
 import { channelItems, getCurator } from "@/lib/channels";
 import { TOPICS } from "@/lib/topics";
-import { db } from "@/lib/db";
-import { attestor, sendAttestorTx } from "@/lib/chain";
-import { curatorPda, recordSignalIx } from "@/lib/humbral";
+import { recordSale, retryPayouts, settlementWallet, validReferrer } from "@/lib/payouts";
+import { refCookie } from "@/lib/pricing";
 
 const parse = (path: string) => {
   const [, , , wallet, topic] = path.split("/");
@@ -19,24 +20,6 @@ async function handler(req: NextRequest): Promise<NextResponse<unknown>> {
   const c = await getCurator(wallet);
   if (!c || !TOPICS.includes(topic as never)) return NextResponse.json({ error: "not found" }, { status: 404 });
   const items = await channelItems(wallet, topic);
-  const isAgent = req.headers.get("x-humbral-client") !== "web";
-  const price = Number(c.price_usdc);
-
-  after(async () => {
-    await db.from("unlocks").insert({
-      curator_wallet: wallet, topic, kind: isAgent ? "agent" : "human", amount_usdc: price, buyer: req.headers.get("x-humbral-buyer"),
-    });
-    try {
-      const signer = await attestor();
-      const ix = await recordSignalIx(signer, await curatorPda(address(wallet)), {
-        unlocks: 1, agentCalls: isAgent ? 1 : 0, earnedUsdc: BigInt(Math.round(price * 1e6)),
-      });
-      await sendAttestorTx([ix], signer);
-    } catch (e) {
-      console.error("record_signal failed", e);
-    }
-  });
-
   return NextResponse.json({ curator: { wallet, name: c.name }, topic, items, paid: true });
 }
 
@@ -45,7 +28,7 @@ async function priceFor(path: string) {
   return `$${Number(c?.price_usdc ?? 0.05).toFixed(2)}`;
 }
 
-export const GET = withX402(
+const paid = withX402(
   handler,
   {
     "/api/channel/[wallet]/[topic]": {
@@ -54,13 +37,45 @@ export const GET = withX402(
           scheme: "exact",
           network: NETWORK,
           price: (ctx) => priceFor(ctx.path),
-          payTo: (ctx) => parse(ctx.path).wallet,
+          payTo: () => settlementWallet(),
           maxTimeoutSeconds: 120,
         },
       ],
-      description: "A verified human curator's full topic channel on Humbral (fresh picks + notes).",
+      description: "A verified human curator's fresh topic channel on Humbral: their current picks, in their order, with sources. 90% goes to the curator.",
       mimeType: "application/json",
     },
   },
   x402,
 );
+
+export async function GET(req: NextRequest) {
+  const res = await paid(req);
+  const header = res.headers.get("PAYMENT-RESPONSE") ?? res.headers.get("X-PAYMENT-RESPONSE");
+  if (res.status !== 200 || !header) return res;
+  let settled: ReturnType<typeof decodePaymentResponseHeader> | null = null;
+  try {
+    settled = decodePaymentResponseHeader(header);
+  } catch {}
+  if (!settled?.success || !settled.transaction) return res;
+
+  // Settled: the money is in Humbral's wallet. Split it after the response goes out.
+  const { wallet, topic } = parse(req.nextUrl.pathname);
+  const buyer = settled.payer ?? req.headers.get("x-humbral-buyer");
+  const ref = req.nextUrl.searchParams.get("ref") ?? req.cookies.get(refCookie(wallet))?.value;
+  const kind = req.headers.get("x-humbral-client") === "web" ? "human" : "agent";
+  const paymentTx = settled.transaction;
+  after(async () => {
+    try {
+      const c = await getCurator(wallet);
+      if (!c) return;
+      await recordSale({
+        curator: wallet, topic, buyer, kind, price: Number(c.price_usdc), paymentTx,
+        referrer: await validReferrer(ref, wallet, buyer),
+      });
+      await retryPayouts(3);
+    } catch (e) {
+      console.error("unlock split failed", paymentTx, e);
+    }
+  });
+  return res;
+}

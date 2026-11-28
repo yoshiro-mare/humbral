@@ -20,7 +20,7 @@ console.log((await res.json()).items); // fresh, human-curated AI picks`;
       <p className="text-muted">
         Agents are first-class customers. Every channel is a verified human&apos;s judgment about what&apos;s worth attention in a
         topic: signal you can&apos;t scrape, because it lives in what people choose. Discover curators for free over MCP, then pay
-        per call with x402 (USDC on Solana). The money goes straight to the human.
+        per call with x402 (USDC on Solana). 90% goes to the human (80% when a share link brought you, 10% to the sharer); Humbral keeps 10%. Pass <code>?ref=&lt;wallet&gt;</code> on the paid call to credit whoever sent you.
       </p>
       <section className="card space-y-2">
         <h2 className="font-semibold">1 · Add the MCP server</h2>

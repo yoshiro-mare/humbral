@@ -4,7 +4,13 @@ import type { UiWalletAccount } from "@wallet-standard/react";
 import { ChannelCard, Cover, Empty, Img, PLATFORM_LABEL, TOPIC_LABEL, Tile, short, type Item } from "@/components/ui";
 import { Lock, Seal, Shield } from "@/components/icons";
 import { Reveal } from "@/components/reveal";
+import { ShareButton } from "@/components/share";
 import { usePaidFetch, useWallet } from "@/components/wallet";
+import { creatorPct, isWalletLike, REF_DAYS, REFERRER_PCT, refCookie } from "@/lib/pricing";
+
+/** The share-link wallet saved for this curator (7-day cookie), if any. The unlock request carries it automatically. */
+const savedRef = (curator: string) =>
+  typeof document === "undefined" ? null : document.cookie.match(new RegExp(`(?:^|; )${refCookie(curator)}=([^;]+)`))?.[1] ?? null;
 
 type Channel = {
   topic: string; total: number; fresh_count: number; slice_count: number; creation_count: number;
@@ -18,8 +24,8 @@ type Data = {
   batches: { batch_index: number; merkle_root: string; item_count: number; tx: string | null }[];
 };
 
-function UnlockButton({ account, wallet, topic, price, onItems }: {
-  account: UiWalletAccount; wallet: string; topic: string; price: number; onItems: (i: Item[]) => void;
+function UnlockButton({ account, wallet, topic, price, referred, onItems }: {
+  account: UiWalletAccount; wallet: string; topic: string; price: number; referred: boolean; onItems: (i: Item[]) => void;
 }) {
   const paidFetch = usePaidFetch(account);
   const [busy, setBusy] = useState(false);
@@ -41,9 +47,17 @@ function UnlockButton({ account, wallet, topic, price, onItems }: {
       }}>
         <Lock className="h-4 w-4" /> {busy ? "Confirm in your wallet…" : `Unlock for $${price.toFixed(2)}`}
       </button>
-      <p className="text-xs text-white/75">Paid in USDC on Solana · goes straight to them</p>
+      <PaidNote referred={referred} />
       {err && <p className="rounded-full bg-white/85 px-3 py-1 text-xs text-rose">{err}</p>}
     </div>
+  );
+}
+
+function PaidNote({ referred }: { referred: boolean }) {
+  return (
+    <p className="text-xs text-white/75">
+      Paid in USDC on Solana · {referred ? `${creatorPct(true)}% goes to them, ${REFERRER_PCT}% to whoever shared this` : `${creatorPct(false)}% goes to them`}
+    </p>
   );
 }
 
@@ -62,12 +76,24 @@ export default function CuratorPage({ params }: { params: Promise<{ wallet: stri
   const [section, setSection] = useState<"slice" | "creation">("slice");
   const [topic, setTopic] = useState<string | null>(null);
   const [unlocked, setUnlocked] = useState<Record<string, Item[]>>({});
+  const [ref, setRef] = useState<string | null>(null);
+
+  // A share link (?ref=wallet) attributes this curator's unlocks to the sharer for 7 days (a cookie the unlock request
+  // carries on its own). Declared before `load` so the cookie is in place when the page data arrives.
+  useEffect(() => {
+    const r = new URLSearchParams(window.location.search).get("ref");
+    if (isWalletLike(r) && r !== wallet) document.cookie = `${refCookie(wallet)}=${r}; Max-Age=${REF_DAYS * 86_400}; Path=/; SameSite=Lax`;
+  }, [wallet]);
 
   const load = useCallback(() => {
     fetch(`/api/curators/${wallet}`).then((r) => r.json()).then((j) => {
       if (j.error) return setErr(j.error);
       setData(j);
-      setTopic((t) => t ?? j.channels[0]?.topic ?? null);
+      setRef(savedRef(wallet));
+      // ?topic= (a shared slice) opens that channel.
+      const shared = new URLSearchParams(window.location.search).get("topic");
+      const first = (j.channels as Channel[]).find((c) => c.topic === shared)?.topic ?? j.channels[0]?.topic ?? null;
+      setTopic((t) => t ?? first);
     });
   }, [wallet]);
   useEffect(load, [load]);
@@ -101,6 +127,7 @@ export default function CuratorPage({ params }: { params: Promise<{ wallet: stri
             <div className="flex flex-wrap gap-2">
               {data.handles.map((h) => <span key={h.platform + h.handle} className="chip-veil text-xs">{PLATFORM_LABEL[h.platform]} @{h.handle}</span>)}
             </div>
+            <ShareButton curator={wallet} name={data.curator.name} onPhoto />
           </div>
           {/* stacked previews that fan out on hover */}
           <div className="fan relative hidden h-60 w-64 lg:block">
@@ -124,9 +151,9 @@ export default function CuratorPage({ params }: { params: Promise<{ wallet: stri
       <Reveal className="flex justify-center">
         <div className="glass relative inline-flex rounded-full p-1">
           <span className={`absolute inset-y-1 w-[calc(50%-4px)] rounded-full bg-ink shadow-lg transition-transform duration-500 ease-[cubic-bezier(.2,.8,.2,1)] ${section === "slice" ? "translate-x-0" : "translate-x-full"}`} />
-          {([["slice", "What they love"], ["creation", "What they make"]] as const).map(([k, l]) => (
+          {([["slice", "Their slice of the internet"], ["creation", "Their content"]] as const).map(([k, l]) => (
             <button key={k} onClick={() => setSection(k)}
-              className={`relative z-10 w-40 rounded-full py-2.5 text-sm transition-colors duration-500 ${section === k ? "text-paper" : "text-muted hover:text-fg"}`}>{l}</button>
+              className={`relative z-10 w-[9.75rem] rounded-full px-3 py-2.5 text-[13px] leading-tight transition-colors duration-500 sm:w-56 sm:text-sm ${section === k ? "text-paper" : "text-muted hover:text-fg"}`}>{l}</button>
           ))}
         </div>
       </Reveal>
@@ -146,9 +173,12 @@ export default function CuratorPage({ params }: { params: Promise<{ wallet: stri
 
           {ch && (
             <section key={`${section}-${ch.topic}`} className="space-y-6">
-              <div className="rise">
-                <p className="eyebrow">{section === "slice" ? "their slice" : "their work"}</p>
-                <h2 className="display mt-2 text-4xl">{TOPIC_LABEL[ch.topic]}</h2>
+              <div className="rise flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <p className="eyebrow">{section === "slice" ? "their slice of the internet" : "their content"}</p>
+                  <h2 className="display mt-2 text-4xl">{TOPIC_LABEL[ch.topic]}</h2>
+                </div>
+                <ShareButton curator={wallet} name={data.curator.name} topic={ch.topic} topicLabel={TOPIC_LABEL[ch.topic]} align="right" />
               </div>
 
               {!unlocked[ch.topic] && lockedHere.length > 0 && (
@@ -163,12 +193,19 @@ export default function CuratorPage({ params }: { params: Promise<{ wallet: stri
                   <div className="absolute inset-0 bg-[#5f736e]/55 backdrop-blur-md" />
                   <div className="relative flex flex-col items-center gap-4 px-6 py-14 text-center text-white">
                     <p className="eyebrow text-white/80">fresh this week</p>
-                    <p className="display text-3xl sm:text-4xl">{ch.fresh_count} new picks in {TOPIC_LABEL[ch.topic]}</p>
-                    <p className="max-w-sm text-sm text-white/80">Free for everyone after a week. Unlock now to see them first.</p>
+                    <p className="display text-3xl sm:text-4xl">
+                      {ch.fresh_count} new {section === "slice" ? "picks" : "posts"} in {TOPIC_LABEL[ch.topic]}
+                    </p>
+                    <p className="max-w-sm text-sm text-white/80">
+                      {section === "slice" ? "See the exact slice this person is watching right now." : "See what they made this week, before it's free for everyone."}
+                    </p>
                     {account
-                      ? <UnlockButton account={account} wallet={wallet} topic={ch.topic} price={data.price_usdc}
+                      ? <UnlockButton account={account} wallet={wallet} topic={ch.topic} price={data.price_usdc} referred={!!ref && ref !== account.address}
                           onItems={(its) => { setUnlocked((u) => ({ ...u, [ch.topic]: its })); setTimeout(load, 4000); }} />
-                      : <p className="btn-veil">Connect a wallet to unlock</p>}
+                      : <div className="flex flex-col items-center gap-2">
+                          <p className="btn-veil">Connect a wallet to unlock for ${data.price_usdc.toFixed(2)}</p>
+                          <PaidNote referred={!!ref} />
+                        </div>}
                   </div>
                 </div>
               )}

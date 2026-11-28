@@ -28,3 +28,4 @@ export const Link = (p: P) => <S {...p}><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 
 export const Upload = (p: P) => <S {...p}><path d="M12 16V4M7 9l5-5 5 5" /><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></S>;
 export const Seal = (p: P) => <S {...p}><circle cx="12" cy="10" r="6" /><path d="m9 15-1.5 6L12 19l4.5 2L15 15" /></S>;
 export const Phone = (p: P) => <S {...p}><rect x="7" y="3" width="10" height="18" rx="2.5" /><path d="M11 18h2" /></S>;
+export const Share = (p: P) => <S {...p}><path d="M12 15V4M8 8l4-4 4 4" /><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12" /></S>;

@@ -3,11 +3,13 @@
 //  1. re-pull every verified handle through Alexandria (new posts + fresh view counts)
 //  2. re-read views on recent social picks in slices (feeds rising_picks)
 //  3. keep the Firecrawl Monitor's URL list in sync with shared web links, and apply its latest changes
+//  4. retry unlock payouts that did not confirm (lib/payouts.ts)
 import { NextResponse } from "next/server";
 import { route, bad } from "@/lib/http";
 import { syncAll, refreshSliceViews } from "@/lib/sync";
 import { recheckPending } from "@/lib/handles";
 import { applyLatestMonitorCheck, syncWebMonitor } from "@/lib/monitor";
+import { retryPayouts } from "@/lib/payouts";
 
 export const maxDuration = 300;
 
@@ -21,5 +23,6 @@ export const GET = route(async (req: Request) => {
   const slice = await settle(refreshSliceViews());
   const monitor = await settle(syncWebMonitor());
   const changes = await settle(applyLatestMonitorCheck());
-  return NextResponse.json({ proofs, handles, slice, monitor, changes });
+  const payouts = await settle(retryPayouts(50));
+  return NextResponse.json({ proofs, handles, slice, monitor, changes, payouts });
 });

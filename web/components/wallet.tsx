@@ -21,6 +21,7 @@ type Me = {
     on_chain?: boolean;
   }[];
   stats?: { creations: number; slice: number; unsealed: number; unlinked?: number };
+  pricing?: { price: number; unlocks: number; max: number | null; canSet: boolean; next: { at: number; max: number | null } | null } | null;
 };
 type Ctx = {
   account?: UiWalletAccount;

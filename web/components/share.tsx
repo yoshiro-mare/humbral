@@ -1,0 +1,114 @@
+"use client";
+// Share a curator or one of their slices. The link carries the sharer's wallet (?ref=): anyone who unlocks through
+// it within 7 days sends the sharer 10% of the price, paid in the same split transaction as the curator.
+import { useEffect, useRef, useState } from "react";
+import { Check, Link as LinkIcon, Share } from "./icons";
+import { useWallet } from "./wallet";
+import { REF_DAYS, REFERRER_PCT } from "@/lib/pricing";
+
+const TEXTS = {
+  a: (name: string, topic?: string) => `A verified human's portion of the internet.\n${name}${topic ? ` · ${topic}` : ""}`,
+  b: (name: string) => `See the exact portion of the internet ${name} is watching right now.\nVerified human signal on Humbral`,
+} as const;
+
+export function ShareButton({ curator, name, topic, topicLabel, onPhoto = false, align = "left" }: {
+  curator: string; name: string; topic?: string; topicLabel?: string; onPhoto?: boolean; align?: "left" | "right";
+}) {
+  const { account } = useWallet();
+  const [open, setOpen] = useState(false);
+  const [which, setWhich] = useState<"a" | "b">("a");
+  const [copied, setCopied] = useState(false);
+  // Only read inside the panel, which never renders on the server.
+  const [canNative] = useState(() => typeof navigator !== "undefined" && !!navigator.share);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
+  }, [open]);
+
+  // The curator sharing their own page earns nothing extra, so their link carries no ref.
+  const ref = account && account.address !== curator ? account.address : null;
+  const link = () => {
+    const qs = new URLSearchParams();
+    if (topic) qs.set("topic", topic);
+    if (ref) qs.set("ref", ref);
+    return `${window.location.origin}/c/${curator}${qs.size ? `?${qs}` : ""}`;
+  };
+  const text = which === "a" ? TEXTS.a(name, topicLabel) : TEXTS.b(name);
+  const card = `/api/share/card?wallet=${curator}${topic ? `&topic=${topic}` : ""}`;
+  const fileName = `humbral-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}${topic ? `-${topic}` : ""}.png`;
+
+  const copy = async () => {
+    await navigator.clipboard.writeText(link());
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+  const postOnX = () => window.open(`https://x.com/intent/post?text=${encodeURIComponent(`${text}\n${link()}`)}`, "_blank", "noopener,noreferrer");
+  const shareCard = async () => {
+    // Phones: hand the image to the share sheet (Instagram, Stories, Messages…). Desktop: download it.
+    try {
+      const blob = await (await fetch(card)).blob();
+      const file = new File([blob], fileName, { type: "image/png" });
+      if (navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file], text: `${text}\n${link()}` });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = fileName;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") console.error("share card", e);
+    }
+  };
+  const native = () => navigator.share({ title: `${name} on Humbral`, text, url: link() }).catch(() => {});
+
+  return (
+    <div ref={box} className="relative inline-block">
+      <button className={onPhoto ? "btn-veil" : "btn-ghost"} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Share className="h-4 w-4" /> Share
+      </button>
+      {open && (
+        <div className={`absolute z-30 mt-2 w-[min(22rem,calc(100vw-2rem))] space-y-4 rounded-3xl border border-white/70 bg-[#eef0eb]/95 p-4 text-left text-fg shadow-[0_24px_60px_rgba(40,55,50,0.25)] backdrop-blur-2xl ${align === "right" ? "right-0" : "left-0"}`}>
+          <button className="btn w-full" onClick={copy}>
+            {copied ? <Check className="h-4 w-4" /> : <LinkIcon className="h-4 w-4" />}{copied ? "Link copied" : "Copy link"}
+          </button>
+
+          <div className="space-y-2">
+            <p className="eyebrow">post on x</p>
+            {(["a", "b"] as const).map((k) => (
+              <button key={k} onClick={() => setWhich(k)}
+                className={`block w-full whitespace-pre-line rounded-2xl border px-3.5 py-2.5 text-left text-xs leading-relaxed transition ${which === k ? "border-ink/40 bg-white/80 text-fg" : "border-white/70 bg-white/40 text-muted hover:bg-white/60"}`}>
+                {k === "a" ? TEXTS.a(name, topicLabel) : TEXTS.b(name)}
+              </button>
+            ))}
+            <button className="btn-ghost w-full" onClick={postOnX}>Post on X</button>
+          </div>
+
+          <div className="flex items-center gap-3 border-t border-line pt-4">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={card} alt="" className="h-20 w-16 shrink-0 rounded-xl border border-white/70 object-cover" />
+            <div className="flex-1 space-y-2">
+              <p className="text-xs text-muted">A card for Instagram and Stories.</p>
+              <button className="btn-ghost w-full px-3" onClick={shareCard}>{canNative ? "Share card" : "Download card"}</button>
+            </div>
+          </div>
+
+          {canNative && <button className="w-full text-center text-xs text-muted underline-offset-4 hover:underline" onClick={native}>More ways to share…</button>}
+
+          <p className="text-[11px] leading-relaxed text-muted">
+            {ref
+              ? `When someone unlocks through your link in the next ${REF_DAYS} days, ${REFERRER_PCT}% of what they pay goes to your wallet.`
+              : account
+                ? "Anyone who follows your link lands right here."
+                : `Connect a wallet first and your link earns you ${REFERRER_PCT}% of every unlock it brings in, for ${REF_DAYS} days.`}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

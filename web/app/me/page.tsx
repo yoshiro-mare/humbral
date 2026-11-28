@@ -6,6 +6,7 @@ import type { UiWalletAccount } from "@wallet-standard/react";
 import { Check, Link as LinkIcon, Phone, Seal, Upload } from "@/components/icons";
 import { spaced, TOPIC_LABEL } from "@/components/ui";
 import { useSendServerTx, useSignIn, useWallet, waitForConfirm } from "@/components/wallet";
+import { BASE_PRICE, creatorPct, PLATFORM_PCT, priceError, REFERRER_PCT, TIERS } from "@/lib/pricing";
 
 const WORLD_ACTION = "register-curator";
 
@@ -271,7 +272,7 @@ function Imports({ account, shareToken }: { account: UiWalletAccount; shareToken
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <div className="space-y-4 rounded-3xl border border-white/60 bg-white/35 p-5 backdrop-blur-xl">
-        <p className="eyebrow">{spaced("what you make")}</p>
+        <p className="eyebrow">{spaced("your content")}</p>
         {verified.length === 0 ? (
           <p className="text-sm text-muted">Connect an account in step 3 and your posts will come in here on their own.</p>
         ) : (
@@ -299,7 +300,7 @@ function Imports({ account, shareToken }: { account: UiWalletAccount; shareToken
       </div>
 
       <div className="space-y-3 rounded-3xl border border-white/60 bg-white/35 p-5 backdrop-blur-xl">
-        <p className="eyebrow">{spaced("what you love")}</p>
+        <p className="eyebrow">{spaced("your slice")}</p>
         <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (url && !busy) addLink(); }}>
           <div className="flex gap-2">
             <input className="input" placeholder="Paste a link: TikTok, X, Instagram, YouTube, any article" value={url} onChange={(e) => setUrl(e.target.value)} />
@@ -351,6 +352,62 @@ function Imports({ account, shareToken }: { account: UiWalletAccount; shareToken
   );
 }
 
+const usd = (n: number | null) => (n === null ? "no upper limit" : `$${n.toFixed(2)}`);
+
+/** Unlock price: fixed until 10 unlocks, then the curator sets it within their tier's range. */
+function Pricing() {
+  const { me, refreshMe } = useWallet();
+  const { busy, run, Msg } = useAction();
+  const [val, setVal] = useState<string | null>(null);
+  const p = me?.pricing;
+  if (!p) return null;
+  const value = val ?? p.price.toFixed(2);
+  const toGo = TIERS[1].at - p.unlocks;
+  const save = () => run("price", async () => {
+    const n = Number(value);
+    const err = priceError(n, p.unlocks);
+    if (err) throw new Error(err);
+    await post("/api/me/price", { price: n });
+    await refreshMe();
+    setVal(null);
+    return `Your price is now $${n.toFixed(2)}. New unlocks pay this.`;
+  });
+  return (
+    <section className="rise card space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="eyebrow">{spaced("your price")}</p>
+          <p className="display mt-2 text-3xl">${p.price.toFixed(2)} <span className="text-sm text-muted">per fresh unlock</span></p>
+        </div>
+        <p className="text-sm text-muted">{p.unlocks} unlock{p.unlocks === 1 ? "" : "s"} so far</p>
+      </div>
+      {p.canSet ? (
+        <>
+          <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (!busy) save(); }}>
+            <div className="relative w-36">
+              <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm text-muted">$</span>
+              <input className="input pl-8" type="number" inputMode="decimal" step={0.01} min={BASE_PRICE} max={p.max ?? undefined}
+                aria-label="Unlock price in US dollars" value={value} onChange={(e) => setVal(e.target.value)} />
+            </div>
+            <button className="btn" disabled={!!busy || Number(value) === p.price}>{busy ? "Saving…" : "Save price"}</button>
+            <span className="text-xs text-muted">From ${BASE_PRICE.toFixed(2)} to {usd(p.max)}</span>
+          </form>
+          {p.next && <p className="text-xs text-muted">At {p.next.at} unlocks you can go {p.next.max === null ? "as high as you like" : `up to ${usd(p.next.max)}`}.</p>}
+        </>
+      ) : (
+        <p className="text-sm text-muted">
+          Fixed at ${BASE_PRICE.toFixed(2)} until your {TIERS[1].at}th unlock. {toGo} to go, then you set your own price, up to {usd(TIERS[1].max)} at first.
+        </p>
+      )}
+      <p className="text-xs text-muted">
+        You get {creatorPct(false)}% of every unlock in USDC, sent to this wallet seconds after they pay. If someone&apos;s share link brought the buyer,
+        you get {creatorPct(true)}% and they get {REFERRER_PCT}%. Humbral keeps {PLATFORM_PCT}% to stay running.
+      </p>
+      <Msg />
+    </section>
+  );
+}
+
 function Dashboard({ account }: { account: UiWalletAccount }) {
   const { me } = useWallet();
   const signIn = useSignIn(account);
@@ -390,6 +447,7 @@ function Dashboard({ account }: { account: UiWalletAccount }) {
           <Imports account={account} shareToken={curator.share_token} />
         </Step>
       )}
+      {curator && <Pricing />}
     </div>
   );
 }
@@ -401,7 +459,7 @@ export default function Me() {
       <div className="rise space-y-3 pt-4">
         <p className="eyebrow">{spaced("curate")}</p>
         <h1 className="display text-5xl leading-[1] sm:text-6xl">Share your slice<br />of the internet.</h1>
-        <p className="max-w-xl text-muted">What you already watch, save and make becomes calm topic channels that people and AI agents can follow. You keep 100% of what they pay.</p>
+        <p className="max-w-xl text-muted">What you already watch, save and make becomes calm topic channels that people and AI agents can follow. You keep 90% of what they pay.</p>
       </div>
       {account ? <Dashboard account={account} /> : (
         <div className="card flex flex-col items-start gap-4">
