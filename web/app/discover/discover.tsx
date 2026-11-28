@@ -181,7 +181,7 @@ function Hero({ images }: { images: string[] }) {
           into calm topic channels. Their picks cost a few cents, the money goes to the person, and what you unlock stays yours.
         </p>
         <div className="flex flex-wrap gap-3">
-          <a href="#people" className="btn-light">Explore people <Arrow className="h-4 w-4" /></a>
+          <Link href="/discover" className="btn-light">Explore people <Arrow className="h-4 w-4" /></Link>
           <Link href="/me" className="btn-veil">Share your slice</Link>
         </div>
       </div>
@@ -279,13 +279,86 @@ function PersonCard({ r, rank }: { r: Row; rank: number }) {
   );
 }
 
+/** The leaderboard on its own: who the network values most, with what their signal is made of. */
+function Leaderboard({ rows, topic }: { rows: Row[]; topic: string | null }) {
+  return (
+    <section id="leaderboard" className="scroll-mt-24 space-y-6">
+      <Reveal className="max-w-2xl space-y-3">
+        <p className="eyebrow">signal{topic ? ` · ${TOPIC_LABEL[topic].toLowerCase()}` : ""}</p>
+        <h2 className="display text-3xl sm:text-4xl">Taste, measured in public.</h2>
+        <p className="text-sm leading-relaxed text-muted sm:text-[15px]">
+          Each person&apos;s signal lives on Solana. It grows when people or AI agents unlock their picks, when other
+          curators adopt something they found, and when they spot a deep cut before it takes off.
+        </p>
+      </Reveal>
+      <Reveal delay={120} className="card grid gap-x-6 p-2 lg:grid-cols-2">
+        {rows.slice(0, 10).map((r, i) => (
+          <Link key={r.wallet} href={`/c/${r.wallet}`} className="flex items-center gap-4 rounded-2xl px-4 py-3 transition duration-300 hover:bg-white/60">
+            <span className="w-5 text-sm text-faint">{i + 1}</span>
+            {r.avatar
+              ? <Avatar person={r} className="h-10 w-10 text-sm" />
+              : <Cover images={r.covers.slice(0, 1)} name={r.name} veil={false} className="h-10 w-10 shrink-0 rounded-full" />}
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-medium">{r.name}</p>
+              <p className="text-xs text-muted">{r.unlocks} unlocks · {r.agentCalls} by agents · {r.adoptions} adoptions · ${r.earnedUsdc.toFixed(2)}</p>
+            </div>
+            <p className="display text-2xl text-sage">{r.signalScore}</p>
+          </Link>
+        ))}
+      </Reveal>
+    </section>
+  );
+}
+
+/** Closing statement: what Humbral turns human curation into. Full width, in the hero's visual language. */
+function Signal() {
+  return (
+    <Reveal className="relative overflow-hidden rounded-[2.5rem] shadow-[0_30px_80px_rgba(40,55,50,0.18)]">
+      <div className="absolute inset-0 bg-gradient-to-br from-[#b7c3be] via-[#8d9c97] to-[#5d6b66]" />
+      <div className="breathe absolute inset-0 bg-[radial-gradient(70%_60%_at_20%_10%,rgba(255,255,255,0.5),transparent_65%)]" />
+      <div className="absolute inset-0 bg-gradient-to-t from-[#3a4743]/70 via-transparent to-transparent" />
+      <div className="relative flex flex-col gap-7 px-7 py-16 text-white sm:px-12 sm:py-24 lg:px-16">
+        <p className="eyebrow text-white/80">signal</p>
+        <h2 className="display max-w-4xl text-balance text-[34px] leading-[1.05] sm:text-5xl lg:text-6xl">
+          Humbral is where high-signal human curation becomes a scarce and valuable asset.
+        </h2>
+        <p className="max-w-2xl text-lg leading-relaxed text-white/90 sm:text-xl">
+          Your monetizable knowledge base on Solana, powered by Firecrawl/Alexandria.
+        </p>
+        <p className="eyebrow max-w-2xl leading-relaxed text-white/70">
+          Verified humans. Their own portion of the internet. Payable in micropayments via x402.
+        </p>
+        <div className="flex flex-wrap gap-3 pt-2">
+          <Link href="/me" className="btn-light">Start your knowledge base <Arrow className="h-4 w-4" /></Link>
+          <Link href="/agents" className="btn-veil">For AI agents</Link>
+        </div>
+      </div>
+    </Reveal>
+  );
+}
+
+/** The landing page: what Humbral is and why it exists. Discover lives on its own page. */
+export function Landing() {
+  const [heroImgs, setHeroImgs] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/curators").then((r) => r.json()).then((j) => live && setHeroImgs((j.curators ?? []).flatMap((c: Row) => c.covers))).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  return (
+    <div className="space-y-16">
+      <Hero images={heroImgs} />
+      <Why />
+    </div>
+  );
+}
+
 export function Discover() {
   const [topic, setTopic] = useState<string | null>(null);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [heroImgs, setHeroImgs] = useState<string[]>([]);
 
-  // A shared topic link (/?topic=comedy&ref=wallet) opens that topic and credits the sharer for 7 days.
+  // A shared topic link (/discover?topic=comedy&ref=wallet) opens that topic and credits the sharer for 7 days.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const t = q.get("topic"), r = q.get("ref");
@@ -303,22 +376,18 @@ export function Discover() {
         if (!live) return;
         if (j.error) return setErr(j.error);
         setRows(j.curators);
-        if (!topic) setHeroImgs(j.curators.flatMap((c: Row) => c.covers));
       })
       .catch((e) => live && setErr(String(e)));
     return () => { live = false; };
   }, [topic]);
 
   return (
-    <div className="space-y-16">
-      <Hero images={heroImgs} />
-      <Why />
-
+    <div className="space-y-20 pt-6 sm:space-y-24">
       <section id="people" className="scroll-mt-24 space-y-6">
         <Reveal className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="eyebrow">{topic ? "topic" : "people"}</p>
-            <h2 className="display mt-2 text-3xl sm:text-4xl">{topic ? `${TOPIC_LABEL[topic]}, as people see it` : "Whose internet today?"}</h2>
+            <p className="eyebrow">{topic ? "topic" : "discover"}</p>
+            <h1 className="display mt-2 text-4xl sm:text-5xl">{topic ? `${TOPIC_LABEL[topic]}, as people see it` : "Whose internet today?"}</h1>
             <p className="mt-2 max-w-xl text-sm text-muted">
               {topic
                 ? `Picks from every verified human in ${TOPIC_LABEL[topic].toLowerCase()}, then the people behind them.`
@@ -359,33 +428,9 @@ export function Discover() {
         )}
       </section>
 
-      {rows && rows.length > 0 && (
-        <section className="grid gap-8 lg:grid-cols-[1fr_1.2fr] lg:items-center">
-          <Reveal className="space-y-3">
-            <p className="eyebrow">signal</p>
-            <h2 className="display text-3xl sm:text-4xl">Taste, measured in public.</h2>
-            <p className="text-sm leading-relaxed text-muted">
-              Each person&apos;s signal lives on Solana. It grows when people or AI agents unlock their picks, when other
-              curators adopt something they found, and when they spot a deep cut before it takes off.
-            </p>
-          </Reveal>
-          <Reveal delay={120} className="card divide-y divide-line p-2">
-            {rows.slice(0, 6).map((r, i) => (
-              <Link key={r.wallet} href={`/c/${r.wallet}`} className="flex items-center gap-4 rounded-2xl px-4 py-3 transition duration-300 hover:bg-white/60">
-                <span className="w-5 text-sm text-faint">{i + 1}</span>
-                {r.avatar
-                  ? <Avatar person={r} className="h-10 w-10 text-sm" />
-                  : <Cover images={r.covers.slice(0, 1)} name={r.name} veil={false} className="h-10 w-10 shrink-0 rounded-full" />}
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium">{r.name}</p>
-                  <p className="text-xs text-muted">{r.unlocks} unlocks · {r.agentCalls} by agents · ${r.earnedUsdc.toFixed(2)}</p>
-                </div>
-                <p className="display text-2xl text-sage">{r.signalScore}</p>
-              </Link>
-            ))}
-          </Reveal>
-        </section>
-      )}
+      {rows && rows.length > 0 && <Leaderboard rows={rows} topic={topic} />}
+
+      <Signal />
     </div>
   );
 }

@@ -46,7 +46,7 @@ export function ShareButton({ curator, name, topic, topicLabel, onPhoto = false 
     const qs = new URLSearchParams();
     if (topic) qs.set("topic", topic);
     if (ref) qs.set("ref", ref);
-    return `${window.location.origin}${curator ? `/c/${curator}` : "/"}${qs.size ? `?${qs}` : ""}`;
+    return `${window.location.origin}${curator ? `/c/${curator}` : "/discover"}${qs.size ? `?${qs}` : ""}`;
   };
   const texts = curator
     ? { a: TEXTS.a(name, topicLabel), b: TEXTS.b(name) }

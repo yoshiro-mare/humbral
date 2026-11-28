@@ -1,16 +1,18 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Compass, Feather, Mark, Spark } from "./icons";
+import { Compass, Feather, Lock, Mark, Spark } from "./icons";
 import { WalletButton } from "./wallet";
 
+// The logo goes to the landing page; Discover has its own page.
 const LINKS = [
-  { href: "/", label: "Discover", Icon: Compass },
+  { href: "/discover", label: "Discover", Icon: Compass },
+  { href: "/unlocks", label: "Unlocks", Icon: Lock },
   { href: "/me", label: "Curate", Icon: Feather },
   { href: "/agents", label: "Agents", Icon: Spark },
 ];
 
-const active = (path: string, href: string) => (href === "/" ? path === "/" || path.startsWith("/c/") : path.startsWith(href));
+const active = (path: string, href: string) => (href === "/discover" ? path.startsWith("/discover") || path.startsWith("/c/") : path.startsWith(href));
 
 export function TopBar() {
   const path = usePathname();
