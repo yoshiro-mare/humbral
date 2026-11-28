@@ -4,7 +4,7 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { withX402 } from "@x402/next";
 import { decodePaymentResponseHeader } from "@x402/core/http";
-import { x402, NETWORK } from "@/lib/x402";
+import { x402, NETWORK, takeSettledUsdc } from "@/lib/x402";
 import { channelItems, getCurator } from "@/lib/channels";
 import { TOPICS } from "@/lib/topics";
 import { recordSale, retryPayouts, settlementWallet, validReferrer } from "@/lib/payouts";
@@ -64,12 +64,13 @@ export async function GET(req: NextRequest) {
   const ref = req.nextUrl.searchParams.get("ref") ?? req.cookies.get(refCookie(wallet))?.value;
   const kind = req.headers.get("x-humbral-client") === "web" ? "human" : "agent";
   const paymentTx = settled.transaction;
+  const paidUsdc = takeSettledUsdc(paymentTx); // split what was actually paid, even if the price changes meanwhile
   after(async () => {
     try {
       const c = await getCurator(wallet);
       if (!c) return;
       await recordSale({
-        curator: wallet, topic, buyer, kind, price: Number(c.price_usdc), paymentTx,
+        curator: wallet, topic, buyer, kind, price: paidUsdc ?? Number(c.price_usdc), paymentTx,
         referrer: await validReferrer(ref, wallet, buyer),
       });
       await retryPayouts(3);

@@ -8,7 +8,7 @@ import { Reveal } from "@/components/reveal";
 import { NoiseFlood } from "@/components/noise-flood";
 import { ShareButton } from "@/components/share";
 import { usePaidFetch, useWallet } from "@/components/wallet";
-import { creatorPct, isWalletLike, PASS_CAP, PASS_PER_CURATOR, REF_DAYS, REFERRER_PCT, refCookie } from "@/lib/pricing";
+import { creatorPct, isWalletLike, REF_DAYS, REFERRER_PCT, refCookie } from "@/lib/pricing";
 
 type Row = {
   wallet: string; name: string; signalScore: number; unlocks: number; agentCalls: number; adoptions: number;
@@ -58,7 +58,7 @@ function PassButton({ account, topic, price, referred, onItems }: {
 
 const PassNote = ({ referred }: { referred: boolean }) => (
   <p className="max-w-md text-xs text-white/75">
-    Paid in USDC on Solana · {creatorPct(referred)}% is shared by the people who picked them, by how many each one picked
+    Paid in USDC on Solana · {creatorPct(referred)}% goes to the people who picked them, each by their own price
     {referred ? ` · ${REFERRER_PCT}% to whoever shared this` : ""}
   </p>
 );
@@ -110,7 +110,10 @@ function TopicView({ topic }: { topic: string }) {
             </div>
             <p className="max-w-md text-sm text-white/80">
               Everything people you can trust found in {TOPIC_LABEL[topic].toLowerCase()} this week, in one unlock.
-              ${PASS_PER_CURATOR.toFixed(2)} per person included, never more than ${PASS_CAP.toFixed(2)}.
+              Each person&apos;s own price, added up.
+            </p>
+            <p className="text-xs text-white/75">
+              {people.slice(0, 6).map((p) => `${p.name} $${p.price_usdc.toFixed(2)}`).join(" + ")}{people.length > 6 ? ` + ${people.length - 6} more` : ""}
             </p>
             {account
               ? <PassButton account={account} topic={topic} price={pass.price_usdc} referred={referred} onItems={setUnlocked} />

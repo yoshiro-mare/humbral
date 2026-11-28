@@ -45,25 +45,24 @@ export function split(priceUsdc: number, withReferrer: boolean) {
 export const creatorPct = (withReferrer: boolean) => 100 - PLATFORM_PCT - (withReferrer ? REFERRER_PCT : 0);
 
 /**
- * Topic pass: this week's fresh picks in one topic from every curator. $0.05 per curator included, capped at $0.50,
- * so each curator earns about what one profile unlock pays and the pass never undercuts buying a single person.
+ * Topic pass: this week's fresh picks in one topic from every curator. It costs each included curator's own price added
+ * up (no cap), so a pass never sells anyone's picks for less than they charge on their profile.
  */
-export const PASS_PER_CURATOR = 0.05;
-export const PASS_CAP = 0.5;
-export const passPrice = (curators: number) => Math.min(Math.max(curators, 1) * PASS_PER_CURATOR, PASS_CAP);
+export const passPrice = (prices: number[]) => prices.reduce((c, p) => c + Math.round(p * 100), 0) / 100;
 
 /**
- * Split a pass: platform and referrer as usual; the curators' share by how many of the unlocked picks each one
- * contributed. Integer base units; any rounding remainder goes to the biggest contributor, so parts add up exactly.
+ * Split a pass: platform and referrer as usual; the curators' share in proportion to each one's own price, so each
+ * gets what a profile unlock would pay them. Integer base units; the rounding remainder goes to the highest-priced
+ * curator, so the parts always add up to exactly what was paid.
  */
-export function passSplit(priceUsdc: number, withReferrer: boolean, picks: Map<string, number>) {
-  const s = split(priceUsdc, withReferrer);
-  const entries = [...picks.entries()].sort((a, b) => b[1] - a[1]);
-  const totalPicks = BigInt(entries.reduce((n, [, k]) => n + k, 0));
+export function passSplit(paidUsdc: number, withReferrer: boolean, prices: Map<string, number>) {
+  const s = split(paidUsdc, withReferrer);
+  const entries = [...prices.entries()].map(([w, p]) => [w, BigInt(Math.round(p * 100))] as const).sort((a, b) => Number(b[1] - a[1]));
+  const sum = entries.reduce((n, [, c]) => n + c, 0n);
   const creators = new Map<string, bigint>();
   let given = 0n;
-  for (const [w, k] of entries) {
-    const part = totalPicks ? (s.creator * BigInt(k)) / totalPicks : 0n;
+  for (const [w, c] of entries) {
+    const part = sum ? (s.creator * c) / sum : 0n;
     creators.set(w, part);
     given += part;
   }

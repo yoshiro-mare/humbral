@@ -79,8 +79,8 @@ export async function recordSale(s: Buyer & { curator: string; topic: string; pr
 }
 
 /** A settled topic pass: one ledger row per curator (the first also carries platform + referrer), then one payout. */
-export async function recordPassSale(s: Buyer & { topic: string; price: number; picks: Map<string, number> }) {
-  const parts = passSplit(s.price, !!s.referrer, s.picks);
+export async function recordPassSale(s: Buyer & { topic: string; price: number; prices: Map<string, number> }) {
+  const parts = passSplit(s.price, !!s.referrer, s.prices);
   const rows = [...parts.creators.entries()].map(([w, creator], i) => {
     const platform = i === 0 ? parts.platform : 0n, referrer = i === 0 ? parts.referrer : 0n;
     return {

@@ -122,18 +122,18 @@ export async function topicOverview(topic: Topic) {
     free: older.slice(0, 48).map((i) => ({ ...publicItem(i), curator: who(people.get(i.curator_wallet)!) })),
     made,
     curators,
-    pass: { price_usdc: passPrice(byCurator.size), curators: byCurator.size, picks: fresh.length },
+    pass: { price_usdc: passPrice([...byCurator.keys()].map((w) => Number(people.get(w)!.price_usdc))), curators: byCurator.size, picks: fresh.length },
   };
 }
 
-/** What a topic pass returns and who gets paid: every fresh pick in the topic, and how many each curator contributed. */
+/** What a topic pass returns and who gets paid: every fresh pick in the topic, and each included curator's own price. */
 export async function topicPassItems(topic: Topic) {
   const { people, fresh } = await topicSlice(topic);
-  const picks = new Map<string, number>();
-  for (const i of fresh) picks.set(i.curator_wallet, (picks.get(i.curator_wallet) ?? 0) + 1);
+  const prices = new Map<string, number>();
+  for (const i of fresh) prices.set(i.curator_wallet, Number(people.get(i.curator_wallet)!.price_usdc));
   return {
     items: fresh.map((i) => ({ ...publicItem(i), curator: who(people.get(i.curator_wallet)!) })),
-    picks,
-    price: passPrice(picks.size),
+    prices,
+    price: passPrice([...prices.values()]),
   };
 }
