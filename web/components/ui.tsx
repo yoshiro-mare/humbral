@@ -106,7 +106,7 @@ export function ChannelCard({ topic, count, fresh, images, selected, onClick }: 
         )}
         <div className="absolute inset-x-0 bottom-0 p-4">
           <p className="display text-xl leading-tight text-white">{TOPIC_LABEL[topic]}</p>
-          <p className="mt-1 text-[10px] uppercase tracking-[0.3em] text-white/70">{count} picks</p>
+          <p className="mt-1 text-[10px] uppercase tracking-[0.3em] text-white/70">{count} {count === 1 ? "pick" : "picks"}</p>
         </div>
       </div>
     </button>

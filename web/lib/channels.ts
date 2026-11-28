@@ -23,13 +23,15 @@ export const publicItem = (i: ItemRow) => ({
 export const isLocked = (i: Pick<ItemRow, "section" | "imported_at">, freeAfterDays: number) =>
   i.section === "slice" && new Date(i.imported_at).getTime() >= Date.now() - freeAfterDays * 86_400_000;
 
-export async function channelOverview(c: Curator) {
+export async function channelOverview(c: Curator, { owner = false }: { owner?: boolean } = {}) {
   const { data } = await db.from("items").select("*").eq("curator_wallet", c.wallet).order("imported_at", { ascending: false }).limit(500);
   const items = (data ?? []) as ItemRow[];
+  // The owner never pays for their own page: nothing is locked for them.
+  const locked = (i: ItemRow) => !owner && isLocked(i, c.free_after_days);
   const channels = TOPICS.map((topic) => {
     const t = items.filter((i) => i.topic === topic);
-    const fresh = t.filter((i) => isLocked(i, c.free_after_days));
-    const freeSlice = t.filter((i) => i.section === "slice" && !isLocked(i, c.free_after_days));
+    const fresh = t.filter(locked);
+    const freeSlice = t.filter((i) => i.section === "slice" && !locked(i));
     const creations = t.filter((i) => i.section === "creation");
     return {
       topic,

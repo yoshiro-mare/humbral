@@ -22,6 +22,8 @@ type Data = {
   onchain: { signalScore: number; unlocks: number; agentCalls: number; adoptions: number; earnedUsdc: number; batchCount: number } | null;
   handles: { platform: string; handle: string }[];
   batches: { batch_index: number; merkle_root: string; item_count: number; tx: string | null }[];
+  /** The signed-in curator looking at their own page: nothing is locked. */
+  owner?: boolean;
 };
 
 function UnlockButton({ account, wallet, topic, price, referred, onItems }: {
@@ -69,7 +71,8 @@ const Stat = ({ v, l }: { v: string | number; l: string }) => (
 );
 
 export function CuratorProfile({ wallet }: { wallet: string }) {
-  const { account } = useWallet();
+  const { account, me } = useWallet();
+  const signedInAs = me?.wallet ?? null;
   const [data, setData] = useState<Data | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [section, setSection] = useState<"slice" | "creation">("slice");
@@ -94,14 +97,17 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
       const first = (j.channels as Channel[]).find((c) => c.topic === shared)?.topic ?? j.channels[0]?.topic ?? null;
       setTopic((t) => t ?? first);
     });
-  }, [wallet]);
+    // Signing in or out changes what this page shows (the owner sees everything), so reload on it.
+  }, [wallet, signedInAs]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(load, [load]);
 
   if (err) return <Empty title="We couldn't find this person" body={err} />;
   if (!data) return <div className="h-[480px] animate-pulse rounded-[2.5rem] bg-white/40" />;
 
-  const imagesOf = (c: Channel) => [...c.free.map((i) => i.thumbnail), ...c.locked.map((l) => l.thumbnail)].filter(Boolean) as string[];
-  const allImages = data.channels.flatMap(imagesOf);
+  // Each tab only ever shows its own pictures: picks on "their slice", their posts on "their content".
+  const imagesOf = (c: Channel, s: "slice" | "creation" = section) =>
+    [...c.free.filter((i) => i.section === s).map((i) => i.thumbnail), ...c.locked.filter((l) => l.section === s).map((l) => l.thumbnail)].filter(Boolean) as string[];
+  const allImages = [...data.channels.flatMap((c) => imagesOf(c, "creation")), ...data.channels.flatMap((c) => imagesOf(c, "slice"))];
   const channels = data.channels.filter((c) => (section === "slice" ? c.slice_count : c.creation_count) > 0);
   const ch = channels.find((c) => c.topic === topic) ?? channels[0];
   // Only the slice is ever locked (fresh picks); an unlock returns the whole slice for that topic.
@@ -149,6 +155,17 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
           </div>
         )}
       </section>
+
+      {data.owner ? (
+        <Reveal className="card text-center text-sm text-muted">
+          This is your page, so you see everything. Visitors see your picks from the last 7 days locked until they unlock them;
+          after that they&apos;re free. Your own posts are always free.
+        </Reveal>
+      ) : account?.address === wallet ? (
+        <Reveal className="card text-center text-sm text-muted">
+          This is your page. <a className="text-sand underline-offset-4 hover:underline" href="/me">Sign in on Curate</a> to see your fresh picks here.
+        </Reveal>
+      ) : null}
 
       {/* section toggle */}
       <Reveal className="flex justify-center">
