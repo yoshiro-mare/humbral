@@ -83,8 +83,8 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
   const [topic, setTopic] = useState<string | null>(null);
   const [unlocked, setUnlocked] = useState<Record<string, Item[]>>({});
   const [ref, setRef] = useState<string | null>(null);
-  // The owner can preview their page exactly as a visitor sees it (fresh picks locked, as mystery cards).
-  const [asVisitor, setAsVisitor] = useState(false);
+  // The owner sees their page as visitors do (fresh picks locked) until they choose to reveal their own picks.
+  const [reveal, setReveal] = useState(false);
 
   // A share link (?ref=wallet) attributes this curator's unlocks to the sharer for 7 days (a cookie the unlock request
   // carries on its own). Declared before `load` so the cookie is in place when the page data arrives.
@@ -94,7 +94,7 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
   }, [wallet]);
 
   const load = useCallback(() => {
-    fetch(`/api/curators/${wallet}${asVisitor ? "?as=visitor" : ""}`).then((r) => r.json()).then((j) => {
+    fetch(`/api/curators/${wallet}${reveal ? "?reveal=1" : ""}`).then((r) => r.json()).then((j) => {
       if (j.error) return setErr(j.error);
       setData(j);
       setRef(savedRef(wallet));
@@ -104,7 +104,7 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
       setTopic((t) => t ?? first);
     });
     // Signing in or out changes what this page shows (the owner sees everything), so reload on it.
-  }, [wallet, signedInAs, asVisitor]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [wallet, signedInAs, reveal]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(load, [load]);
 
   if (err) return <Empty title="We couldn't find this person" body={err} />;
@@ -171,10 +171,10 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
         <Reveal className="card flex flex-col items-center gap-3 text-center text-sm text-muted sm:flex-row sm:justify-between sm:text-left">
           <p>
             {data.owner
-              ? "This is your page, so you see everything. Visitors see your picks from the last 7 days as mystery cards until they unlock them; after that they're free. Your own posts are always free."
-              : "You're seeing your page the way a visitor does."}
+              ? "Only you can see this: your fresh picks are revealed. Visitors still see them locked."
+              : "This is your page exactly as visitors see it: picks from the last 7 days are locked, your own posts are free."}
           </p>
-          <button className="btn-ghost shrink-0" onClick={() => setAsVisitor((v) => !v)}>{asVisitor ? "Back to your view" : "See it as a visitor"}</button>
+          <button className="btn-ghost shrink-0" onClick={() => setReveal((v) => !v)}>{reveal ? "Back to visitor view" : "Reveal my picks"}</button>
         </Reveal>
       ) : account?.address === wallet ? (
         <Reveal className="card text-center text-sm text-muted">
@@ -186,9 +186,9 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
       <Reveal className="flex justify-center">
         <div className="glass relative inline-flex rounded-full p-1">
           <span className={`absolute inset-y-1 w-[calc(50%-4px)] rounded-full bg-ink shadow-lg transition-transform duration-500 ease-[cubic-bezier(.2,.8,.2,1)] ${section === "slice" ? "translate-x-0" : "translate-x-full"}`} />
-          {([["slice", "Their slice of the internet"], ["creation", "Their content"]] as const).map(([k, l]) => (
+          {([["slice", "Their slice of the internet", "picks · unlock"], ["creation", "Their content", "own posts · free"]] as const).map(([k, l, sub]) => (
             <button key={k} onClick={() => setSection(k)}
-              className={`relative z-10 w-[9.75rem] rounded-full px-3 py-2.5 text-[13px] leading-tight transition-colors duration-500 sm:w-56 sm:text-sm ${section === k ? "text-paper" : "text-muted hover:text-fg"}`}>{l}</button>
+              className={`relative z-10 w-[9.75rem] rounded-full px-3 py-2.5 text-[13px] leading-tight transition-colors duration-500 sm:w-56 sm:text-sm ${section === k ? "text-paper" : "text-muted hover:text-fg"}`}>{l}<span className="mt-0.5 block text-[10px] uppercase tracking-[0.2em] opacity-60">{sub}</span></button>
           ))}
         </div>
       </Reveal>
@@ -232,7 +232,9 @@ export function CuratorProfile({ wallet }: { wallet: string }) {
                       {ch.fresh_count} new pick{ch.fresh_count === 1 ? "" : "s"} in {TOPIC_LABEL[ch.topic]}
                     </p>
                     <p className="max-w-sm text-sm text-white/80">See the exact slice this person is watching right now.</p>
-                    {account
+                    {data.is_owner
+                      ? <button className="btn-light px-7 py-3 text-[15px]" onClick={() => setReveal(true)}>These are yours · Reveal my picks</button>
+                      : account
                       ? <UnlockButton account={account} wallet={wallet} topic={ch.topic} price={data.price_usdc} referred={!!ref && ref !== account.address}
                           onItems={(its) => { setUnlocked((u) => ({ ...u, [ch.topic]: its })); setTimeout(load, 4000); }} />
                       : <div className="flex flex-col items-center gap-2">

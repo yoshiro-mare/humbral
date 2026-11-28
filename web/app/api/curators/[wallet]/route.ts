@@ -11,10 +11,10 @@ export const GET = route(async (req: Request, ctx: { params: Promise<{ wallet: s
   const { wallet } = await ctx.params;
   const c = await getCurator(wallet);
   if (!c) return bad("curator not found", 404);
-  // The curator signed in on their own page sees everything (unless they ask to see it as a visitor, ?as=visitor);
-  // everyone else sees fresh picks locked.
+  // Everyone sees fresh picks locked, the curator included, so they see their page as visitors do. Only the signed-in
+  // curator can reveal their own picks (?reveal=1), and never has to pay for them.
   const isOwner = (await getSessionWallet()) === wallet;
-  const owner = isOwner && new URL(req.url).searchParams.get("as") !== "visitor";
+  const owner = isOwner && new URL(req.url).searchParams.get("reveal") === "1";
   const [overview, chain, { data: handles }, { data: batches }, avatars] = await Promise.all([
     channelOverview(c, { owner }),
     fetchCurator(wallet),

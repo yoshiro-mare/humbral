@@ -89,7 +89,9 @@ export async function risingCreators({ topic, limit = 10, windowDays = 30 }: { t
   const { rows, byWallet, humans } = await candidates(topic, windowDays);
   const by = new Map<string, { platform: string; author: string; topics: Map<string, number>; curators: Set<string>; scores: number[]; views: number; posts: Set<string> }>();
   for (const i of rows) {
-    if (!i.author || !byWallet.has(i.curator_wallet)) continue;
+    const c = byWallet.get(i.curator_wallet);
+    // A locked pick must not count here: naming its author would give it away.
+    if (!i.author || !c || isLocked(i, c.free_after_days)) continue;
     const k = `${i.platform}:${i.author.toLowerCase()}`;
     const e = by.get(k) ?? { platform: i.platform, author: i.author, topics: new Map<string, number>(), curators: new Set<string>(), scores: [] as number[], views: 0, posts: new Set<string>() };
     if (!e.posts.has(i.url)) { e.views += i.views_latest ?? 0; e.posts.add(i.url); }

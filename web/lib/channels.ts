@@ -88,12 +88,27 @@ async function topicSlice(topic: Topic) {
 
 const who = (p: Person) => ({ wallet: p.wallet, name: p.name, avatar: p.avatar });
 
+/** What curators themselves posted in a topic: already public on their platforms, so always free. One each in turn. */
+async function topicCreations(topic: Topic) {
+  const { data } = await db.from("items").select("*").eq("topic", topic).eq("section", "creation")
+    .order("posted_at", { ascending: false, nullsFirst: false }).limit(200);
+  const items = (data ?? []) as ItemRow[];
+  const wallets = [...new Set(items.map((i) => i.curator_wallet))];
+  if (!wallets.length) return [];
+  const [{ data: cs }, avatars] = await Promise.all([db.from("curators").select("wallet,name").in("wallet", wallets), avatarsFor(wallets)]);
+  const names = new Map((cs ?? []).map((c) => [c.wallet as string, c.name as string]));
+  const queues = wallets.filter((w) => names.has(w)).map((w) => items.filter((i) => i.curator_wallet === w));
+  const out: ItemRow[] = [];
+  for (let n = 0; out.length < 24 && queues.some((q) => n < q.length); n++) for (const q of queues) if (q[n] && out.length < 24) out.push(q[n]);
+  return out.map((i) => ({ ...publicItem(i), curator: { wallet: i.curator_wallet, name: names.get(i.curator_wallet)!, avatar: avatars.get(i.curator_wallet) ?? null } }));
+}
+
 /**
  * Discover → a topic: this week's picks from every curator (as mystery cards), older picks free, the people behind
  * them, and the topic pass that unlocks all the fresh ones at once.
  */
 export async function topicOverview(topic: Topic) {
-  const { people, fresh, older } = await topicSlice(topic);
+  const [{ people, fresh, older }, made] = await Promise.all([topicSlice(topic), topicCreations(topic)]);
   const byCurator = new Map<string, number>();
   for (const i of fresh) byCurator.set(i.curator_wallet, (byCurator.get(i.curator_wallet) ?? 0) + 1);
   const curators = [...people.values()].map((p) => ({
@@ -105,6 +120,7 @@ export async function topicOverview(topic: Topic) {
     topic,
     fresh: fresh.slice(0, 48).map((i) => ({ ...lockedItem(i), curator: who(people.get(i.curator_wallet)!) })),
     free: older.slice(0, 48).map((i) => ({ ...publicItem(i), curator: who(people.get(i.curator_wallet)!) })),
+    made,
     curators,
     pass: { price_usdc: passPrice(byCurator.size), curators: byCurator.size, picks: fresh.length },
   };

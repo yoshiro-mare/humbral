@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { UiWalletAccount } from "@wallet-standard/react";
-import { Avatar, Cover, Empty, Img, MysteryTile, PickedBy, TOPICS, TOPIC_LABEL, Tile, type Item, type Locked, type Person } from "@/components/ui";
+import { Avatar, Cover, Empty, Img, MysteryTile, PickedBy, SectionHead, TOPICS, TOPIC_LABEL, Tile, type Item, type Locked, type Person } from "@/components/ui";
 import { Arrow, Lock, Shield } from "@/components/icons";
 import { Reveal } from "@/components/reveal";
 import { NoiseFlood } from "@/components/noise-flood";
@@ -18,7 +18,7 @@ type Row = {
 
 type Picked = Item & { curator: Person };
 type TopicData = {
-  topic: string; fresh: Locked[]; free: Picked[];
+  topic: string; fresh: Locked[]; free: Picked[]; made: Picked[];
   curators: (Person & { fresh: number; total: number; price_usdc: number })[];
   pass: { price_usdc: number; curators: number; picks: number };
 };
@@ -79,8 +79,21 @@ function TopicView({ topic }: { topic: string }) {
   if (!data) return <div className="h-72 animate-pulse rounded-[2.25rem] bg-white/40" />;
   const { pass } = data;
   const people = data.curators.filter((c) => c.fresh > 0);
+  const label = TOPIC_LABEL[topic].toLowerCase();
+  const picks = data.fresh.length + data.free.length;
+  if (!picks && !data.made.length) {
+    return <Empty title={`Nothing in ${TOPIC_LABEL[topic]} yet`} body="Be the first verified human to share what's worth watching here."
+      action={<Link href="/me" className="btn">Share your slice</Link>} />;
+  }
   return (
     <div className="space-y-8">
+      <nav className="flex flex-wrap gap-2" aria-label="Sections">
+        <a href="#picks" className="chip px-4 py-2 text-sm hover:bg-white/70"><Lock className="h-3.5 w-3.5" /> Their picks · {picks}</a>
+        <a href="#made" className="chip px-4 py-2 text-sm hover:bg-white/70">Made by curators · {data.made.length} · free</a>
+      </nav>
+
+      <SectionHead id="picks" kind="unlock" title="Their slice of the internet"
+        body={`What verified humans found in ${label}, made by other people. This week's picks are locked; after a week they're free.`} />
       {!unlocked && pass.picks > 0 && (
         <div className="rise relative overflow-hidden rounded-[2.25rem] shadow-[0_24px_60px_rgba(40,55,50,0.15)]">
           <div className="drift absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${Math.min(data.fresh.length, 6)}, 1fr)` }}>
@@ -109,17 +122,29 @@ function TopicView({ topic }: { topic: string }) {
         </div>
       )}
 
-      {(unlocked?.length || data.fresh.length || data.free.length) ? (
+      {(unlocked?.length || data.fresh.length) ? (
         <div className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
           {unlocked
             ? unlocked.map((i, n) => <Tile key={i.id} item={i} index={n} action={<PickedBy person={i.curator} />} />)
             : data.fresh.map((l, n) => <MysteryTile key={l.id} item={l} index={n} />)}
-          {data.free.map((i, n) => <Tile key={i.id} item={i} index={n + data.fresh.length} action={<PickedBy person={i.curator} />} />)}
         </div>
-      ) : (
-        <Empty title={`No picks in ${TOPIC_LABEL[topic]} yet`} body="Be the first verified human to share what's worth watching here."
-          action={<Link href="/me" className="btn">Share your slice</Link>} />
+      ) : <p className="text-sm text-muted">No fresh picks in {label} this week.</p>}
+      {data.free.length > 0 && (
+        <>
+          <p className="eyebrow pt-2">picked over a week ago · free now</p>
+          <div className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
+            {data.free.map((i, n) => <Tile key={i.id} item={i} index={n} action={<PickedBy person={i.curator} />} />)}
+          </div>
+        </>
       )}
+
+      <SectionHead id="made" kind="free" title="Made by curators"
+        body={`Their own ${label} posts. Already public on their accounts, so always free here.`} />
+      {data.made.length > 0 ? (
+        <div className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
+          {data.made.map((i, n) => <Tile key={i.id} item={i} index={n} action={<PickedBy person={i.curator} label="Made by" />} />)}
+        </div>
+      ) : <p className="text-sm text-muted">No curator has posted their own {label} content yet.</p>}
     </div>
   );
 }

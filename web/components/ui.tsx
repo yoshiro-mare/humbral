@@ -92,9 +92,9 @@ export function MysteryTile({ item, index = 0 }: { item: Locked; index?: number 
 }
 
 /** Who picked a free item, under its tile (cross-curator views). */
-export const PickedBy = ({ person }: { person: Person }) => (
+export const PickedBy = ({ person, label = "Picked by" }: { person: Person; label?: string }) => (
   <a href={`/c/${person.wallet}`} className="flex items-center gap-2 text-xs text-muted hover:text-fg">
-    <Avatar person={person} className="h-5 w-5 text-[10px]" /> Picked by <span className="font-medium text-fg/85">{person.name}</span>
+    <Avatar person={person} className="h-5 w-5 text-[10px]" /> {label} <span className="font-medium text-fg/85">{person.name}</span>
   </a>
 );
 
@@ -172,6 +172,19 @@ export function ChannelCard({ topic, count, fresh, images, selected, onClick }: 
         </div>
       </div>
     </button>
+  );
+}
+
+/** Heads the two kinds of content everywhere: picks (paid while fresh) and what curators made themselves (always free). */
+export function SectionHead({ id, kind, title, body }: { id?: string; kind: "unlock" | "free"; title: string; body: string }) {
+  return (
+    <div id={id} className="scroll-mt-28 space-y-2 border-t border-line pt-8">
+      <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs ${kind === "unlock" ? "bg-ink text-paper" : "bg-sage/15 text-sage"}`}>
+        {kind === "unlock" && <Lock className="h-3 w-3" />}{kind === "unlock" ? "Unlock" : "Free"}
+      </span>
+      <h3 className="display text-2xl sm:text-3xl">{title}</h3>
+      <p className="max-w-xl text-sm text-muted">{body}</p>
+    </div>
   );
 }
 
