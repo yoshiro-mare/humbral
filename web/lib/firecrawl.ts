@@ -23,15 +23,25 @@ export const LINK_SCHEMA = {
 };
 type LinkJson = { title?: string; topic?: string; summary?: string };
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** POST to Firecrawl. On 429 (plan rate limit) waits Retry-After (or 2s, 4s, 8s) and retries, up to 3 times. */
 async function post<T>(path: string, body: unknown): Promise<T> {
-  const r = await fetch(API + path, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key()}`, "Content-Type": "application/json", "x-request-id": crypto.randomUUID() },
-    body: JSON.stringify(body),
-  });
-  const j = await r.json();
-  if (!j.success) throw new Error(`firecrawl ${path}: ${j.code ?? r.status} ${j.error ?? ""}`);
-  return j.data as T;
+  for (let attempt = 0; ; attempt++) {
+    const r = await fetch(API + path, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key()}`, "Content-Type": "application/json", "x-request-id": crypto.randomUUID() },
+      body: JSON.stringify(body),
+    });
+    if (r.status === 429 && attempt < 3) {
+      const wait = Number(r.headers.get("retry-after"));
+      await sleep(Number.isFinite(wait) && wait > 0 ? Math.min(wait, 20) * 1000 : 2000 * 2 ** attempt);
+      continue;
+    }
+    const j = await r.json().catch(() => ({}));
+    if (!j.success) throw new Error(`firecrawl ${path}: ${j.code ?? r.status} ${j.error ?? ""}`);
+    return j.data as T;
+  }
 }
 
 /** Call one Alexandria tool and return its provider payload. */

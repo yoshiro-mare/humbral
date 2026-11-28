@@ -7,6 +7,8 @@ import { existingUrls, ingestRaw, median } from "./ingest";
 
 /** A handle counts as stale after this long; /me auto-syncs stale handles when the curator opens it. */
 export const STALE_MS = 6 * 3_600_000;
+/** Parallel Alexandria lookups; kept low so Firecrawl plan rate limits (429) aren't hit. */
+export const CONCURRENCY = Number(process.env.FIRECRAWL_CONCURRENCY ?? 2);
 
 type Handle = { curator_wallet: string; platform: RawItem["platform"]; handle: string };
 
@@ -46,8 +48,8 @@ export async function refreshSliceViews(limit = Number(process.env.SLICE_REFRESH
     .eq("section", "slice").neq("platform", "web").gte("imported_at", since)
     .order("views_checked_at", { ascending: true, nullsFirst: true }).limit(limit);
   let refreshed = 0;
-  for (let i = 0; i < (data ?? []).length; i += 5) {
-    await Promise.all(data!.slice(i, i + 5).map(async (it) => {
+  for (let i = 0; i < (data ?? []).length; i += CONCURRENCY) {
+    await Promise.all(data!.slice(i, i + CONCURRENCY).map(async (it) => {
       const p = await lookupPost(it.url);
       const patch: Record<string, unknown> = { views_checked_at: new Date().toISOString() };
       if (p?.views != null) { patch.views_latest = p.views; refreshed++; }

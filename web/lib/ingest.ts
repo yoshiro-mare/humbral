@@ -6,6 +6,7 @@ import { lookupPost, platformOf, scrapeLink, type RawItem } from "./firecrawl";
 import { leafHash } from "./merkle";
 
 type Section = "slice" | "creation";
+const CONCURRENCY = Number(process.env.FIRECRAWL_CONCURRENCY ?? 2);
 
 export const median = (xs: number[]) => {
   const s = xs.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
@@ -74,8 +75,8 @@ export async function ingestExport(wallet: string, urls: string[], limit = 25) {
   const have = await existingUrls(wallet, urls.slice(0, limit * 3));
   const pick = urls.filter((u) => !have.has(u)).slice(0, limit);
   const raws: RawItem[] = [];
-  for (let i = 0; i < pick.length; i += 5) {
-    const got = await Promise.all(pick.slice(i, i + 5).map(lookupPost));
+  for (let i = 0; i < pick.length; i += CONCURRENCY) {
+    const got = await Promise.all(pick.slice(i, i + CONCURRENCY).map(lookupPost));
     for (const g of got) if (g) raws.push(g);
   }
   const { added } = await ingestRaw(wallet, "slice", raws);
