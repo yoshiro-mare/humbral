@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=3840, height=2160" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      @font-face {
+        font-family: "Geist";
+        src: url("assets/fonts/geist-latin.woff2") format("woff2");
+        font-weight: 100 900;
+        font-display: block;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 3840px;
+        height: 2160px;
+        overflow: hidden;
+        background: var(--ground, #e3e5df);
+      }
+      #root {
+        width: 3840px;
+        height: 2160px;
+        position: relative;
+      }
+      #intro {
+        position: absolute;
+        inset: 0;
+        width: 3840px;
+        height: 2160px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="4.5"
+      data-width="3840"
+      data-height="2160"
+      data-layout-allow-overflow
+      data-layout-allow-overlap
+    >
+      <div id="intro" class="clip" data-start="0" data-duration="4.5" data-track-index="0" data-track-kind="graphics"></div>
+    </div>
+    <script type="module">
+      import { createHumbralIntro } from "./assets/humbral-intro.js";
+      // ?alpha=1 renders without the background, for a transparent overlay asset
+      const alpha = new URLSearchParams(location.search).get("alpha") === "1" || window.__HUMBRAL_ALPHA === true;
+      if (alpha) document.documentElement.style.setProperty("--ground", "transparent");
+      const intro = createHumbralIntro(document.getElementById("intro"), { background: !alpha });
+      await intro.ready;
+      const clock = { t: 0 };
+      const tl = gsap.timeline({ paused: true });
+      tl.to(clock, { t: 4.5, duration: 4.5, ease: "none", onUpdate: () => intro.render(clock.t) }, 0);
+      window.__timelines = window.__timelines || {};
+      window.__timelines["main"] = tl;
+      intro.render(0);
+      tl.seek(0);
+    </script>
+  </body>
+</html>
